@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { syncWhenHidden } from "../../web/storage.js";
+import { syncWhenHidden, keepData } from "../../web/storage.js";
 
 /** A fake vm and window: what syncWhenHidden listens to, and the syncs it asks for. */
 function setup(syncResult = Promise.resolve(true)) {
@@ -35,4 +35,27 @@ test("a flush that does not finish in time is logged", async () => {
 	f.on.pagehide();
 	await new Promise((r) => setImmediate(r));
 	assert.deepEqual(f.logged, ["sync (pagehide): the disks did not confirm in time"]);
+});
+
+/** A fake navigator.storage: persisted() says `already`, persist() answers `granted`. */
+const storage = (already, granted) => {
+	const asked = [];
+	return {
+		asked,
+		persisted: async () => { asked.push("persisted"); return already; },
+		persist: async () => { asked.push("persist"); return granted; },
+	};
+};
+
+test("after a boot the page asks the browser to keep /data, and says what it answered", async () => {
+	const s = storage(false, true);
+	assert.equal(await keepData(s), "kept");
+	assert.deepEqual(s.asked, ["persisted", "persist"]);
+	assert.equal(await keepData(storage(false, false)), "may be cleared");
+});
+
+test("a disk the browser already keeps is not asked for again", async () => {
+	const s = storage(true, true);
+	assert.equal(await keepData(s), "kept");
+	assert.deepEqual(s.asked, ["persisted"]);
 });

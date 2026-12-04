@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Keeping /data: the guest's disks are flushed when the page is hidden or
-// left. The vm, the window and the log come in as arguments, so node can
-// drive this with fakes.
+// left, and the browser is asked not to evict the site's storage. The vm,
+// the window, the log and navigator.storage come in as arguments, so node
+// can drive this with fakes.
 
 /**
  * Ask the guest to flush its disks (vm.sync(): the SDK's sync IRQ) when the
@@ -19,4 +20,15 @@ export function syncWhenHidden(vm, win, log) {
 		if (win.document.visibilityState === "hidden") sync("hidden");
 	});
 	win.addEventListener("pagehide", () => sync("pagehide"));
+}
+
+/**
+ * Ask the browser to keep this site's storage (/data) through storage
+ * pressure, unless it already does. Without it /data is "best-effort" and
+ * the browser may evict it. Resolves with the words for the storage chip.
+ * @param {{ persisted(): Promise<boolean>, persist(): Promise<boolean> }} storage navigator.storage
+ */
+export async function keepData(storage) {
+	const kept = (await storage.persisted()) || (await storage.persist());
+	return kept ? "kept" : "may be cleared";
 }
