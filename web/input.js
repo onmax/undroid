@@ -21,6 +21,7 @@ export function wireInput(vm, canvas, { win, domCodeToLinux, BTN_LEFT }) {
 	};
 	let down = false;
 	canvas.addEventListener("pointerdown", (e) => {
+		canvas.focus({ preventScroll: true });
 		canvas.setPointerCapture(e.pointerId);
 		down = true;
 		ev()?.moveTo(...at(e));
@@ -50,7 +51,8 @@ export function wireInput(vm, canvas, { win, domCodeToLinux, BTN_LEFT }) {
 		win.addEventListener(type, (e) => {
 			const code = keys[e.code] ?? domCodeToLinux(e.code);
 			if (code === undefined) return;
-			if (isDown ? browserShortcut(e) : !held.has(code)) return;
+			// Only while the screen has focus: Tab, Enter, F5 on a page button are the page's
+			if (isDown ? browserShortcut(e) || win.document.activeElement !== canvas : !held.has(code)) return;
 			if (isDown) held.add(code);
 			else held.delete(code);
 			ev()?.key(code, isDown);

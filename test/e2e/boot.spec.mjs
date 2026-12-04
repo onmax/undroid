@@ -99,6 +99,15 @@ test("boots Android to boot_completed", async ({ page }) => {
 	await page.goto("/");
 	await expect(page.locator("#log")).toContainText("Android is ready (boot completed)", { timeout: 540_000 });
 	expect(errors).toEqual([]);
+	const tabOnChip = await page.evaluate(() => {
+		/** @type {HTMLElement} */ (document.querySelector("#chip-cpu button")).focus();
+		const down = new KeyboardEvent("keydown", { code: "Tab", cancelable: true });
+		dispatchEvent(down);
+		dispatchEvent(new KeyboardEvent("keyup", { code: "Tab", cancelable: true }));
+		return down.defaultPrevented;
+	});
+	expect(tabOnChip, "Tab on a page button stays the page's").toBe(false);
+	await page.locator("#screen-box").focus();
 	const keptByPage = await page.evaluate(() => [
 		{ code: "F12" },
 		{ code: "KeyI", metaKey: true, altKey: true },
