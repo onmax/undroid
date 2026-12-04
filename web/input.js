@@ -19,21 +19,23 @@ export function wireInput(vm, canvas, { win, domCodeToLinux, BTN_LEFT }) {
 		const r = canvas.getBoundingClientRect();
 		return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
 	};
-	let down = false;
+	// One pointer is the touchscreen's finger; the others are ignored until it lifts
+	let active = null;
 	canvas.addEventListener("pointerdown", (e) => {
+		if (active !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
 		canvas.focus({ preventScroll: true });
 		canvas.setPointerCapture(e.pointerId);
-		down = true;
+		active = e.pointerId;
 		ev()?.moveTo(...at(e));
 		ev()?.tabletButton(BTN_LEFT, true);
 		e.preventDefault();
 	});
 	canvas.addEventListener("pointermove", (e) => {
-		if (down) ev()?.moveTo(...at(e));
+		if (e.pointerId === active) ev()?.moveTo(...at(e));
 	});
 	const up = (e) => {
-		if (!down) return;
-		down = false;
+		if (e.pointerId !== active) return;
+		active = null;
 		ev()?.moveTo(...at(e));
 		ev()?.tabletButton(BTN_LEFT, false);
 	};
