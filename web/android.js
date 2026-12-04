@@ -17,7 +17,7 @@
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
 import { fetchScripts, copyScripts, runInit } from "./boot.js";
-import { syncWhenHidden } from "./storage.js";
+import { syncWhenHidden, keepData } from "./storage.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
 const q = new URLSearchParams(location.search);
@@ -729,6 +729,11 @@ async function main() {
 	wireInput(vm, box, { win: window, domCodeToLinux, BTN_LEFT });
 	void autotaps(vm);
 	syncWhenHidden(vm, window, log);
+	// /data is best-effort storage until the browser agrees to keep it
+	androidReady.then(() => keepData(navigator.storage)).then((kept) => {
+		log(`storage: ${kept}`);
+		ui.chip("chip-store", `${document.getElementById("chip-store").textContent} · ${kept}`, true);
+	}, (e) => log(`storage: ${e?.message || e}`));
 	window.KW = { started: true, sync: (opts) => vm.sync(opts), stats: () => vm.stats(), wayland: () => ({ ...wl, activeWin: !!wl.activeWin }) };
 
 	// Format concise JIT and block I/O telemetry from vm.stats().
