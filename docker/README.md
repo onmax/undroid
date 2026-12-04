@@ -371,7 +371,8 @@ A boot reads about 700 MB from the disks (the page's `blk=` stat).
 Drop .apk files on the page (or use its "Install APK…" button): each is
 copied into Android's /data/local/tmp in 8 MB pieces and installed with
 `cmd package install -r -g` (`android-install.sh`); the result shows on the
-screen. Only APKs with arm64-v8a native code (or none) install: kwemu runs
+screen. `-g` grants the APK every runtime permission it declares, with no
+prompt, so a dropped APK starts with all of them. Only APKs with arm64-v8a native code (or none) install: kwemu runs
 64-bit ARM only. The app passes file drops to the page
 (`disable_drag_drop_handler`). Test hook, on a dev server started with
 `UNDROID_TEST_HOOKS=1`, for APKs that server serves: `installapk=URL@S`
