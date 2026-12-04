@@ -8,13 +8,14 @@
 
 A=/android
 CHROOT=$(command -v chroot)
-set -o pipefail
 stage() {
 	name=$1; shift
 	echo "---- $name: $*"
 	start=$(date +%s%N 2>/dev/null || echo 0)
-	"$@" 2>&1 | head -${LINES_MAX:-25}
+	# Capture first: a pipe into head would report 141 (SIGPIPE) for a command that printed more than head keeps
+	out=$("$@" 2>&1)
 	rc=$?
+	echo "$out" | head -${LINES_MAX:-25}
 	end=$(date +%s%N 2>/dev/null || echo 0)
 	[ "$rc" = 0 ] && r=ok || r=FAIL
 	echo "STAGE $name: $r (rc $rc, $(( (end - start) / 1000000 )) ms)"

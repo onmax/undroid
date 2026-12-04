@@ -72,3 +72,20 @@ test("android-install.sh write_splits abandons the session when a write fails", 
 	assert.match(r.stdout, /fail: writing a\.apk: .*Failure/s);
 	assert.deepEqual(lines(readFileSync(join(dir, "log"), "utf8")), ["install-write", "install-abandon"]);
 });
+
+// stage() from android-chroot.sh, cut out of the script (the script mounts things when sourced)
+const stage = (() => {
+	const text = readFileSync(docker("android-chroot.sh"), "utf8");
+	return /^stage\(\) \{\n[\s\S]*?^\}$/m.exec(text)?.[0] ?? "";
+})();
+
+test("android-chroot.sh stage reports ok for a successful command with long output", opts, () => {
+	assert.ok(stage.startsWith("stage()"));
+	// this busybox build has no %N, which makes the timing arithmetic divide by zero
+	const r = ash(`set -o pipefail\ndate() { echo 0; }\n${stage}\nstage long seq 1 200000\nstage short seq 1 5\nstage bad sh -c 'seq 1 100; exit 3'`);
+	const report = lines(r.stdout).filter((l) => l.startsWith("STAGE"));
+	assert.match(report[0], /^STAGE long: ok \(rc 0,/);
+	assert.match(report[1], /^STAGE short: ok \(rc 0,/);
+	assert.match(report[2], /^STAGE bad: FAIL \(rc 3,/);
+	assert.equal(lines(r.stdout).filter((l) => /^\d+$/.test(l)).length, 25 + 5 + 25);
+});
