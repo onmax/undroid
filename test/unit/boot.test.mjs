@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady } from "../../web/boot.js";
+import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady, bootProbeCmd, SCREEN_PROBE_CMD } from "../../web/boot.js";
 
 // The guest extracts with Alpine's busybox tar
 const busybox = spawnSync("busybox", ["true"]).error ? undefined : "busybox";
@@ -142,4 +142,33 @@ test("an app dropped once Android is ready goes ahead without a message", async 
 	let said = 0;
 	await untilReady(ready, () => said++);
 	assert.equal(said, 0);
+});
+
+// The probes run in Alpine with /mnt/host's android-ns.sh; here a stand-in
+// android-ns.sh and getprop/cmd stubs let sh run them
+function probeIn(t, cmd, { ipid }) {
+	const dir = mkdtempSync(join(tmpdir(), "undroid-probe-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const stub = join(dir, "ch");
+	writeFileSync(stub, `#!/bin/sh\necho "[sys.boot_completed]: [ns $*]"\n`, { mode: 0o755 });
+	writeFileSync(join(dir, "android-ns.sh"), `IPID=${ipid}\nCH="${stub} $IPID"\n`);
+	return spawnSync("sh", ["-c", `${cmd.replaceAll("/mnt/host", dir)} | cat; true`], { encoding: "utf8" });
+}
+
+test("the boot probe takes Android's init from android-ns.sh and says NOINIT without one", (t) => {
+	const cmd = bootProbeCmd(1);
+	assert.doesNotMatch(cmd, /second_stage|nsenter/);
+	const r = probeIn(t, cmd, { ipid: "" });
+	assert.deepEqual([r.status, r.stdout], [0, "NOINIT\n"]);
+});
+
+test("the boot probe enters Android's namespaces through CH", (t) => {
+	const r = probeIn(t, bootProbeCmd(1), { ipid: "7" });
+	assert.match(r.stdout, /ns 7 \/system\/bin\/getprop/);
+});
+
+test("the screen probe enters Android's namespaces through CH", (t) => {
+	assert.doesNotMatch(SCREEN_PROBE_CMD, /second_stage|nsenter/);
+	const r = probeIn(t, SCREEN_PROBE_CMD, { ipid: "7" });
+	assert.match(r.stdout, /ns 7 \/system\/bin\/cmd window/);
 });
