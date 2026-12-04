@@ -40,7 +40,7 @@ test("writePieces skips all-zero pieces, keeps incompressible ones raw, and reas
 	writeFileSync(src, image);
 	const img = join(dir, "img");
 
-	const { manifest } = writePieces(src, img, "disk");
+	const { manifest } = writePieces(src, img, "disk", join(dir, "cache"));
 
 	assert.deepEqual(manifest, {
 		size: image.length,
@@ -62,8 +62,28 @@ test("writePieces stores an all-zero tail piece as zero, at its short length", (
 	writeFileSync(src, image);
 	const img = join(dir, "img");
 
-	const { manifest } = writePieces(src, img, "disk");
+	const { manifest } = writePieces(src, img, "disk", join(dir, "cache"));
 
 	assert.deepEqual(manifest.zero, [1]);
 	assert.ok(reassemble(img, "disk").equals(image));
+});
+
+test("writePieces reuses a cache entry only when its settings match", (t) => {
+	const dir = tempDir(t);
+	const image = Buffer.concat([Buffer.from("y".repeat(PIECE)), randomBytes(PIECE)]);
+	const src = join(dir, "disk.img");
+	writeFileSync(src, image);
+	const cache = join(dir, "cache");
+
+	const cold = writePieces(src, join(dir, "a"), "disk", cache);
+	const warm = writePieces(src, join(dir, "b"), "disk", cache);
+	assert.equal(cold.cached, false);
+	assert.equal(warm.cached, true);
+	assert.deepEqual(warm.manifest, cold.manifest);
+	assert.ok(reassemble(join(dir, "b"), "disk").equals(image));
+
+	const index = join(cache, cold.sha256, "pieces.json");
+	writeFileSync(index, JSON.stringify({ ...JSON.parse(readFileSync(index, "utf8")), format: "piece 4096" }));
+	assert.equal(writePieces(src, join(dir, "c"), "disk", cache).cached, false);
+	assert.ok(reassemble(join(dir, "c"), "disk").equals(image));
 });
