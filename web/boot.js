@@ -7,23 +7,59 @@
 /**
  * @typedef {{ exitCode: number, stdout?: string, stderr?: string }} ExecResult
  * @typedef {(cmd: string, opts?: { input?: string | Uint8Array, timeout?: number }) => Promise<ExecResult>} Exec
+ * @typedef {{ name: string, bytes: Uint8Array }} GuestFile
  */
 
 /**
- * Copy the scripts (docker/ on the server, ./scripts/ on the page) into /mnt/host.
- * @param {Exec} exec
+ * Fetch the scripts (docker/ on the server, ./scripts/ on the page), all at once.
  * @param {(url: string) => Promise<any>} fetchFn
  * @param {string[]} names
- * @param {(line: string) => void} log
+ * @returns {Promise<GuestFile[]>}
  */
-export async function copyScripts(exec, fetchFn, names, log) {
-	for (const name of names) {
+export function fetchScripts(fetchFn, names) {
+	return Promise.all(names.map(async (name) => {
 		const res = await fetchFn(`./scripts/${name}`);
 		if (!res.ok) throw new Error(`./scripts/${name}: HTTP ${res.status}`);
-		const input = name.endsWith(".gz") ? new Uint8Array(await res.arrayBuffer()) : await res.text();
-		const r = await exec(`mkdir -p /mnt/host && cat > /mnt/host/${name} && chmod 755 /mnt/host/${name}`, { input });
-		if (r.exitCode !== 0) log(`copy ${name}: exit ${r.exitCode} ${r.stderr}`);
+		return { name, bytes: new Uint8Array(await res.arrayBuffer()) };
+	}));
+}
+
+/**
+ * A tar archive (ustar) of `files`, each 0755: what busybox tar extracts.
+ * @param {GuestFile[]} files
+ */
+export function tar(files) {
+	const blocks = (n) => Math.ceil(n / 512) * 512;
+	const out = new Uint8Array(files.reduce((n, f) => n + 512 + blocks(f.bytes.length), 1024));
+	let off = 0;
+	for (const { name, bytes } of files) {
+		const h = out.subarray(off, off + 512);
+		// Every field is ASCII (the names too)
+		const put = (at, text) => { for (let i = 0; i < text.length; i++) h[at + i] = text.charCodeAt(i); };
+		put(0, name);
+		put(100, "0000755\0");
+		put(108, "0000000\0");
+		put(116, "0000000\0");
+		put(124, `${bytes.length.toString(8).padStart(11, "0")}\0`);
+		put(136, "00000000000\0");
+		put(148, "        ");
+		put(156, "0");
+		put(257, "ustar\x0000");
+		put(148, `${h.reduce((a, b) => a + b, 0).toString(8).padStart(6, "0")}\0 `);
+		out.set(bytes, off + 512);
+		off += 512 + blocks(bytes.length);
 	}
+	return out;
+}
+
+/**
+ * Copy `files` into /mnt/host with one exec.
+ * @param {Exec} exec
+ * @param {GuestFile[]} files
+ */
+export async function copyScripts(exec, files) {
+	const r = await exec("mkdir -p /mnt/host && tar -x -C /mnt/host", { input: tar(files) });
+	if (r.exitCode !== 0) throw new Error(`copying the scripts into the guest: exit ${r.exitCode} ${r.stderr}`);
 }
 
 /**
