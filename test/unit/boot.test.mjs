@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fetchScripts, copyScripts, runInit } from "../../web/boot.js";
+import { kernelAndData, fetchScripts, copyScripts, runInit } from "../../web/boot.js";
 
 // The guest extracts with Alpine's busybox tar
 const busybox = spawnSync("busybox", ["true"]).error ? undefined : "busybox";
@@ -86,4 +86,39 @@ test("an end without the script's own line still says how it ended", async () =>
 test("a script the server does not have stops the boot, naming it", async () => {
 	const f = setup({ "a.sh": "echo a\n" });
 	await assert.rejects(fetchScripts(f.fetchFn, ["a.sh", "gone.sh"]), /gone\.sh: HTTP 404/);
+});
+
+test("the kernel downloads while /data is being prepared, not after", async () => {
+	const order = [];
+	const { promise: kernelHeld, resolve: releaseKernel } = Promise.withResolvers();
+	const fetchFn = async (url) => {
+		order.push(`fetch ${url}`);
+		await kernelHeld;
+		return { ok: true, status: 200, arrayBuffer: async () => new Uint8Array([0, 0x61, 0x73, 0x6d]).buffer };
+	};
+	const both = kernelAndData(fetchFn, "./kernel.wasm", async () => {
+		order.push("data disk");
+		return { kind: "data" };
+	});
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(order, ["fetch ./kernel.wasm", "data disk"]);
+	releaseKernel(undefined);
+	const [kernel, data] = await both;
+	assert.deepEqual([...kernel], [0, 0x61, 0x73, 0x6d]);
+	assert.deepEqual(data, { kind: "data" });
+});
+
+test("a kernel the server does not have stops the boot, naming it", async () => {
+	const fetchFn = async () => ({ ok: false, status: 404 });
+	await assert.rejects(kernelAndData(fetchFn, "./kernel.wasm", async () => ({})), /\.\/kernel\.wasm: HTTP 404/);
+});
+
+// The SDK's modules are found only once android.js has loaded, unless the page preloads them
+test("index.html preloads the SDK's modules", () => {
+	const html = readFileSync(new URL("../../web/index.html", import.meta.url), "utf8");
+	const preloaded = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
+	const sdk = new URL("../../node_modules/unkernel/dist/", import.meta.url);
+	const imports = [...readFileSync(new URL("web.mjs", sdk), "utf8").matchAll(/^import .* from "\.\/([^"]+)";?$/gm)].map((m) => `./sdk/${m[1]}`);
+	assert.ok(imports.length > 0);
+	for (const want of ["./sdk/web.mjs", ...imports]) assert.ok(preloaded.includes(want), `${want} is not preloaded`);
 });
