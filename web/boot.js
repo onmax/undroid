@@ -19,6 +19,7 @@
 export async function copyScripts(exec, fetchFn, names, log) {
 	for (const name of names) {
 		const res = await fetchFn(`./scripts/${name}`);
+		if (!res.ok) throw new Error(`./scripts/${name}: HTTP ${res.status}`);
 		const input = name.endsWith(".gz") ? new Uint8Array(await res.arrayBuffer()) : await res.text();
 		const r = await exec(`mkdir -p /mnt/host && cat > /mnt/host/${name} && chmod 755 /mnt/host/${name}`, { input });
 		if (r.exitCode !== 0) log(`copy ${name}: exit ${r.exitCode} ${r.stderr}`);
