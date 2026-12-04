@@ -18,9 +18,6 @@ const MANIFEST = join(root, "images.json");
 const RUN = join(root, "run");
 const GITHUB_MAX_ASSET = 2 * 1024 ** 3;
 
-// Published when run/ has it; the site builds without it
-const OPTIONAL = ["webview.apk"];
-
 const hashing = (hash) => new Transform({
 	transform(chunk, _encoding, done) {
 		hash.update(chunk);
@@ -74,10 +71,9 @@ const gh = (args) => execFileSync("gh", args, { cwd: root, encoding: "utf8" }).t
 async function publish() {
 	const missing = RUN_FILES.filter((name) => !existsSync(join(RUN, name)));
 	if (missing.length) throw new Error(`run/ lacks ${missing.join(", ")}`);
-	const names = [...RUN_FILES, ...OPTIONAL.filter((name) => existsSync(join(RUN, name)))];
 
 	const files = {};
-	for (const name of names) {
+	for (const name of RUN_FILES) {
 		const src = join(RUN, name);
 		files[name] = { size: statSync(src).size, sha256: await sha256File(src) };
 	}
@@ -86,14 +82,14 @@ async function publish() {
 
 	const existing = spawnSync("gh", ["release", "view", tag, "--repo", repo, "--json", "assets", "--jq", ".assets[].name"], { cwd: root, encoding: "utf8" });
 	if (existing.status === 0) {
-		assertReleaseAssets(tag, names, existing.stdout.split("\n"));
+		assertReleaseAssets(tag, RUN_FILES, existing.stdout.split("\n"));
 		console.log(`${repo} already has release ${tag}`);
 	} else {
 		const staging = join(root, ".build/images");
 		rmSync(staging, { recursive: true, force: true });
 		mkdirSync(staging, { recursive: true });
 		const assets = [];
-		for (const name of names) {
+		for (const name of RUN_FILES) {
 			const asset = join(staging, `${name}.zst`);
 			await pipeline(createReadStream(join(RUN, name)), createZstdCompress({ params: { [constants.ZSTD_c_compressionLevel]: 9 } }), createWriteStream(asset));
 			const size = statSync(asset).size;

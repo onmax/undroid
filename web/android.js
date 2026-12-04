@@ -129,7 +129,7 @@ function wireApkInstall(exec, ready) {
 	};
 	const CHUNK = 8 << 20;
 	let queue = Promise.resolve();
-	const install = async (file, { webview = false } = {}) => {
+	const install = async (file) => {
 		// .apk, or a bundle of a base APK and its splits: .apkm (APKMirror),
 		// .xapk (APKPure), .apks (SAI, bundletool)
 		const ext = /\.(apk|apkm|xapk|apks)$/i.exec(file.name)?.[1].toLowerCase();
@@ -148,7 +148,7 @@ function wireApkInstall(exec, ready) {
 				if (r.exitCode !== 0) return say(`${file.name}: copy failed (${r.stderr || r.exitCode})`);
 			}
 			say(`Installing ${file.name}…`, true);
-			r = await exec(`/mnt/host/android-install.sh ${path}${webview ? " webview" : ""}`);
+			r = await exec(`/mnt/host/android-install.sh ${path}`);
 			const out = String(r.stdout || r.stderr || "").trim();
 			if (r.exitCode === 0) return say(`Installed ${file.name}`);
 			const why = /INSTALL_FAILED_NO_MATCHING_ABIS/.test(out)
@@ -197,86 +197,7 @@ function wireApkInstall(exec, ready) {
 		enqueue(input.files);
 		input.value = "";
 	});
-	enqueue.install = install;
-	enqueue.say = say;
 	return enqueue;
-}
-
-/**
- * WebView is not in the system image (it is ~170 MiB). A tiny "Install
- * WebView" app is; tapping it downloads the APK through the service worker
- * and installs it as com.android.webview.
- */
-async function downloadWebviewApk(onProgress) {
-	const m = await fetch("./img/webview.json", { cache: "no-cache" }).then((r) => {
-		if (!r.ok) throw new Error(`webview.json: HTTP ${r.status}`);
-		return r.json();
-	});
-	const out = new Uint8Array(m.size);
-	const CHUNK = 8 << 20;
-	for (let off = 0; off < m.size; off += CHUNK) {
-		const end = Math.min(off + CHUNK, m.size) - 1;
-		onProgress?.(off, m.size);
-		const r = await fetch("./img/webview.img", { headers: { Range: `bytes=${off}-${end}` } });
-		if (!r.ok) throw new Error(`webview: HTTP ${r.status}`);
-		const piece = new Uint8Array(await r.arrayBuffer());
-		out.set(piece, off);
-	}
-	onProgress?.(m.size, m.size);
-	return new File([out], "webview.apk");
-}
-
-function wireOnDemandWebView(exec, ready, apk) {
-	let busy = false, timer = 0;
-	const status = async () => {
-		// no answer reads as "not ready": the next tick asks again
-		const r = await exec("/mnt/host/android-webview.sh status").catch(() => null);
-		return r?.exitCode === 0 ? String(r.stdout || "").trim().split("\n").pop() : "";
-	};
-	const tick = async () => {
-		if (busy) return;
-		const st = await status();
-		if (st === "ready") {
-			clearInterval(timer);
-			await exec("/mnt/host/android-webview.sh enable");
-			return;
-		}
-		if (st !== "request") return;
-		busy = true;
-		try {
-			// only takes the user to the home screen while the download runs
-			await exec("/mnt/host/android-webview.sh home").catch(() => {});
-			apk.say("Downloading WebView…", true);
-			const file = await downloadWebviewApk((n, d) => {
-				apk.say(`Downloading WebView: ${Math.min(100, Math.round((n / d) * 100))}% of ${(d / 1048576).toFixed(0)} MB`, true);
-			});
-			await apk.install(file, { webview: true });
-			const after = await exec("/mnt/host/android-webview.sh enable");
-			log(`webview: ${after.stdout.trim().slice(0, 400)}`);
-			apk.say("WebView is installed");
-		} catch (e) {
-			apk.say(`WebView: ${errText(e)}`);
-		} finally {
-			busy = false;
-		}
-	};
-	ready.then(async () => {
-		if (!["idle", "request"].includes(await status())) return;
-		// The launcher deletes the icon if the stub is not installed yet, and
-		// it will not notice a row written while it is on screen. Retry until
-		// PackageManager has the app; pin() then restarts the launcher.
-		let tries = 0;
-		const place = async () => {
-			tries++;
-			const r = await exec("/mnt/host/android-webview.sh pin").catch((e) => ({ stdout: "", stderr: errText(e) }));
-			const out = (r.stdout || r.stderr).trim();
-			log(`webview pin: ${out || "no reply"}`);
-			if (out.startsWith("wait") && tries < 12) setTimeout(place, 5000);
-		};
-		place();
-		timer = setInterval(() => { tick(); }, 1500);
-		tick();
-	});
 }
 
 /** autotap=X,Y@S[;X,Y@S...]: taps at pixels of the chosen screen S seconds after boot (tests). */
@@ -753,7 +674,6 @@ async function main() {
 	const copyStart = performance.now();
 	await copyScripts(exec, scripts);
 	const copyMs = Math.round(performance.now() - copyStart);
-	wireOnDemandWebView(exec, androidReady, installApks);
 	// installapk=URL@S (tests): install the APK at URL, on this server,
 	// S seconds after boot, as a dropped file would be
 	// (several: URL@S;URL@S)

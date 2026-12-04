@@ -3,7 +3,7 @@
 # Guest side (Alpine, root): install an app into the running Android with its
 # package manager, then remove the files. The page copies the file to
 # /android/data/local/tmp (Android's /data/local/tmp) first.
-#   android-install.sh /android/data/local/tmp/NAME.{apk,apkm,xapk,apks} [webview]
+#   android-install.sh /android/data/local/tmp/NAME.{apk,apkm,xapk,apks}
 # A .apk installs as it is. The bundles (.apkm from APKMirror, .xapk from
 # APKPure, .apks from SAI or bundletool) are zip files of a base APK and its
 # splits (CPU, screen density, language): the base and the splits this
@@ -11,9 +11,8 @@
 # (Android/obb/PACKAGE/) goes to shared storage.
 # Prints the package manager's answer: "Success" or "Failure [REASON]".
 # com.android.webview is the WebView provider's name, so Android would load an
-# app that takes it into every app that shows web content. Only the page's own
-# WebView download ("webview") may install it, and android-webview.sh trusts
-# only that install or a system package.
+# app that takes it into every app that shows web content: only a system
+# package may have it.
 A=/android
 # Android's path of a file under /android/data
 apath() { echo "/data${1#$A/data}"; }
@@ -43,14 +42,12 @@ EOF
 }
 [ -z "${ANDROID_INSTALL_SOURCE_ONLY:-}" ] || return 0
 f=$1
-role=$2
 [ -f "$f" ] || { echo "Failure [no such file: $f]"; exit 1; }
 . /mnt/host/android-ns.sh
 fail() { rm -rf "$f" "${d:-}"; echo "Failure [$1]"; exit 1; }
 [ -n "$IPID" ] || fail "Android is not running"
 [ "$($CH /system/bin/getprop sys.boot_completed)" = 1 ] || fail "Android is still booting"
 WV=com.android.webview
-WV_TRUSTED=$A/data/misc/undroid-webview.path
 wv_path() { $CH /system/bin/cmd package path $WV 2>/dev/null; }
 wv_system() { $CH /system/bin/cmd package list packages -s $WV 2>/dev/null | grep -qx "package:$WV"; }
 wv_before=$(wv_path)
@@ -90,20 +87,16 @@ esac
 case "$out" in *Success*)
 	wv_now=$(wv_path)
 	if [ -n "$wv_now" ] && [ "$wv_now" != "$wv_before" ] && ! wv_system; then
-		if [ "$role" = webview ]; then
-			echo "$wv_now" > $WV_TRUSTED
-		else
-			msg="$WV is the WebView provider's name: only the page's own WebView may use it"
-			if ! $CH /system/bin/cmd package uninstall $WV 2>&1 | grep -q Success; then
-				if $CH /system/bin/cmd package disable $WV 2>&1 | grep -q "new state: disabled"; then
-					msg="$msg; removing it failed, so it is disabled"
-				else
-					msg="$msg; removing and disabling it failed"
-				fi
+		msg="$WV is the WebView provider's name: only a system package may use it"
+		if ! $CH /system/bin/cmd package uninstall $WV 2>&1 | grep -q Success; then
+			if $CH /system/bin/cmd package disable $WV 2>&1 | grep -q "new state: disabled"; then
+				msg="$msg; removing it failed, so it is disabled"
+			else
+				msg="$msg; removing and disabling it failed"
 			fi
-			echo "Failure [$msg]"
-			exit 1
 		fi
+		echo "Failure [$msg]"
+		exit 1
 	fi
 	;;
 esac

@@ -15,7 +15,7 @@ export const DISTRO_FILE = "alpine.erofs";
 /** The guest scripts the page copies into Alpine, from docker/. */
 export const SCRIPTS = [
 	"android-chroot.sh", "android-ns.sh", "android-init.sh", "android-kernel-config.gz",
-	"android-net.sh", "android-timeline.sh", "android-install.sh", "android-webview.sh", "install-webview.apk.gz",
+	"android-net.sh", "android-timeline.sh", "android-install.sh",
 ];
 
 /** Everything the build and the dev server read from run/. */

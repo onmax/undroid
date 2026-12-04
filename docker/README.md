@@ -519,11 +519,9 @@ system-microg.img.
   finds the kwinput touchscreen, mouse and keyboard.
 - The page boots with `selinux_permissive kwinput.touch=1` (no
   `androidboot.hardware`: android-init.sh passes redroid's to init) and a
-  new /data name and version (`redroid16-data`, now `preboot-3`). Its
-  on-demand WebView helper, written for Android 13, starts only when
-  `android-webview.sh status` exits 0 and prints `idle` or `request`. On
-  redroid 16 it prints `ready`, because the system image has
-  /product/app/webview/webview.apk.
+  new /data name and version (`redroid16-data`, now `preboot-3`). WebView
+  is in the system image (/product/app/webview/webview.apk), so the page has
+  no WebView download of its own.
 
 Result: in Chrome (4 CPUs, 1024 MB, WebGL 2 on ANGLE Metal, an M2 Pro),
 sys.boot_completed 58 s after the page started on a first visit, from the

@@ -139,10 +139,6 @@ pieces("vendor", join(web, "vendor.img"));
 // Alpine too: every disk goes through the service worker, as static hosts
 // need not answer Range requests
 pieces("alpine", join(distros, distro));
-// WebView is optional: a home-screen shortcut downloads it on demand
-const webview = join(web, "webview.apk");
-if (existsSync(webview)) pieces("webview", webview);
-else console.log("img/webview: skipped (run scripts/prepare-webview.sh)");
 // The cache keeps only this build's images, or it grows by an image per release
 for (const e of readdirSync(cache)) if (!used.has(e)) rmSync(join(cache, e), { recursive: true, force: true });
 
@@ -188,9 +184,6 @@ writeFileSync(join(out, "_headers"), `/*
   Cache-Control: public, max-age=31536000, immutable
 
 /img/alpine/*
-  Cache-Control: public, max-age=31536000, immutable
-
-/img/webview/*
   Cache-Control: public, max-age=31536000, immutable
 `);
 
