@@ -47,16 +47,47 @@ function exists(token) {
 	return BARE_DIRS.some((dir) => existsSync(join(root, dir, path)));
 }
 
-test("every repository path the READMEs name in backticks exists", () => {
+/** The repository paths `doc` names in backticks that do not exist. */
+function gonePaths(doc) {
 	const gone = [];
-	for (const readme of READMES) {
-		for (const token of new Set(candidates(readFileSync(join(root, readme), "utf8")))) {
-			if (SKIPPED.some(([skip]) => skip(token))) continue;
-			const patches = missingPatches(token);
-			if (patches ? patches.length : !exists(token)) gone.push(`${readme}: ${token}`);
+	for (const token of new Set(candidates(readFileSync(join(root, doc), "utf8")))) {
+		if (SKIPPED.some(([skip]) => skip(token))) continue;
+		const patches = missingPatches(token);
+		if (patches ? patches.length : !exists(token)) gone.push(`${doc}: ${token}`);
+	}
+	return gone;
+}
+
+test("every repository path the READMEs name in backticks exists", () => {
+	assert.deepEqual(READMES.flatMap(gonePaths), []);
+});
+
+test("AGENTS.md has at most 80 lines and every repository path it names exists", () => {
+	const lines = readFileSync(join(root, "AGENTS.md"), "utf8").trimEnd().split("\n");
+	assert.ok(lines.length <= 80, `AGENTS.md has ${lines.length} lines`);
+	assert.deepEqual(gonePaths("AGENTS.md"), []);
+});
+
+// An invariant ends with "Guard:" and either `test/unit/x.test.mjs` "the start of a test's title"
+// (one or more, joined by "and"), "boot only" or "none".
+const CITE = /`(test\/(?:unit|e2e)\/[^`]+)` "([^"]+)"/g;
+
+test("every invariant in AGENTS.md names a guard, and each cited test exists with that title", () => {
+	const text = readFileSync(join(root, "AGENTS.md"), "utf8");
+	const section = /^## Invariants\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(text)?.[1] ?? "";
+	const items = section.split("\n").filter((l) => l.startsWith("- "));
+	assert.ok(items.length > 0, "AGENTS.md has no ## Invariants list");
+	const bad = [];
+	for (const item of items) {
+		const guard = item.split("Guard: ")[1];
+		const cites = [...(guard ?? "").matchAll(CITE)];
+		if (!guard || (!cites.length && !/^(boot only|none)\.$/.test(guard))) bad.push(`no guard: ${item.slice(0, 60)}`);
+		for (const [, file, title] of cites) {
+			if (!existsSync(join(root, file))) bad.push(`${file} does not exist`);
+			else if (!['test("', "test(`"].some((open) => readFileSync(join(root, file), "utf8").includes(open + title))) bad.push(`${file} has no test "${title}"`);
 		}
 	}
-	assert.deepEqual(gone, []);
+	assert.deepEqual(bad, []);
 });
 
 test("a patch count in a README is the number of files in patches/kernel", () => {
