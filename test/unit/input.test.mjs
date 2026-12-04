@@ -84,3 +84,35 @@ test("a key-up of a press the guest saw is forwarded after focus moved on", () =
 	assert.deepEqual(take(), [["key", 57, true], ["key", 57, false]]);
 	assert.equal(up.prevented, true);
 });
+
+test("a horizontal swipe does not scroll", () => {
+	const { onCanvas, event, take } = setup();
+	onCanvas.wheel(event({ deltaX: 40, deltaY: 0, deltaMode: 0 }));
+	assert.deepEqual(take(), []);
+});
+
+test("wheel: a notch is 100 px, the rest is kept for the next event", () => {
+	const { onCanvas, event, take } = setup();
+	const wheel = (deltaY, deltaMode = 0) => onCanvas.wheel(event({ deltaY, deltaMode }));
+	wheel(-40);
+	wheel(-40);
+	assert.deepEqual(take(), []);
+	wheel(-40);
+	assert.deepEqual(take(), [["wheel", 1]]);
+	wheel(120);
+	assert.deepEqual(take(), [["wheel", -1]]);
+});
+
+test("wheel: a trackpad flick is a few notches, not one per event", () => {
+	const { onCanvas, event, take } = setup();
+	for (let i = 0; i < 60; i++) onCanvas.wheel(event({ deltaY: 10, deltaMode: 0 }));
+	assert.deepEqual(take(), Array(6).fill(["wheel", -1]));
+});
+
+test("wheel: lines and pages are scaled to pixels", () => {
+	const { onCanvas, event, take } = setup();
+	onCanvas.wheel(event({ deltaY: 3, deltaMode: 1 }));
+	assert.deepEqual(take(), []);
+	onCanvas.wheel(event({ deltaY: -1, deltaMode: 2 }));
+	assert.deepEqual(take(), [["wheel", 7]]);
+});
