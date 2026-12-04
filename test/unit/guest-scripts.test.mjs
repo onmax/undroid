@@ -125,6 +125,25 @@ test("guest scripts source android-ns.sh instead of pasting its lines", () => {
 	assert.deepEqual(bad, []);
 });
 
+// The wait for Android's init from android-preboot.sh, cut out of the script, with android-ns.sh from the repo
+const waitForInit = /^i=0\nwhile [\s\S]*?^\[ -n "\$IPID" \].*$/m.exec(readFileSync(docker("android-preboot.sh"), "utf8"))?.[0].replace("/mnt/host/", docker("")) ?? "";
+
+test("android-preboot.sh waits 120 s for Android's init, in 60 waits of 2 s", opts, () => {
+	const r = ash(`ps() { echo "PID COMMAND"; }\nsleep() { echo "sleep $1"; }\n${waitForInit}`);
+	assert.equal(r.status, 1, r.stderr);
+	const out = lines(r.stdout);
+	assert.equal(out.filter((l) => l === "sleep 2").length, 60);
+	assert.equal(out.at(-1), "preboot: FAILED: Android's init did not start");
+});
+
+test("android-preboot.sh finds an init that appears at the 120th second", opts, () => {
+	const r = ash(`slept=0\nsleep() { slept=$((slept + 1)); }
+		ps() { echo "PID COMMAND"; [ $slept -lt 60 ] || echo "412 /system/bin/init second_stage"; }
+		${waitForInit}\necho "IPID=$IPID after $slept waits"`);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(lines(r.stdout).at(-1), "IPID=412 after 60 waits");
+});
+
 // unmount_data() from android-preboot.sh, cut out of the script (the script boots Android when run)
 const unmountData = /^unmount_data\(\) \{\n[\s\S]*?^\}$/m.exec(readFileSync(docker("android-preboot.sh"), "utf8"))?.[0] ?? "";
 

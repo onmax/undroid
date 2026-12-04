@@ -12,9 +12,7 @@ SETTLE=${2:-120}
 REPORT=$!
 # Android's init, once android-init.sh started it
 i=0
-while [ $i -le 120 ]; do
-	. /mnt/host/android-ns.sh
-	[ -z "$IPID" ] || break
+while . /mnt/host/android-ns.sh; [ -z "$IPID" ] && [ $i -lt 120 ]; do
 	sleep 2; i=$((i + 2))
 done
 [ -n "$IPID" ] || { echo "preboot: FAILED: Android's init did not start"; exit 1; }
