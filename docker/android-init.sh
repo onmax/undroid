@@ -1,9 +1,13 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Guest side (Alpine, root): run Android's own init (second stage) in the
-# root android-chroot.sh assembles, with a minimal /vendor, then report how
-# far the boot got: init's log, the running processes, properties, services.
-#   android-init.sh [seconds]   (how long to let it boot, default 60)
+# Guest side (Alpine, root): start Android's own init in the root
+# android-chroot.sh assembles, on the vendor.img attached as /dev/wdc (else a
+# minimal /vendor), as PID 1 of its own PID, mount and UTS namespaces. Run by
+# hand, it then waits and reports how far the boot got: init's log, the
+# processes, properties, binder services, crashes. With REPORT=0 (the page)
+# it prints nothing more until init exits. When init is missing or has
+# exited, it exits 1 and its last line is "android-init.sh: <why>".
+#   [REPORT=0] android-init.sh [seconds]   (seconds before the report, default 60)
 
 # init.usb.rc ($1) with adbd's service replaced by one that does nothing,
 # and not updatable, so init also refuses the adbd APEX's own definition.
@@ -262,10 +266,6 @@ mkdir -p $A/debug_ramdisk/.oldroot
 # and Android's own UTS namespace a release it lists (UTS_NS_OSRELEASE). The
 # rest of the system still sees the real release.
 RELEASE=${ANDROID_KERNEL_RELEASE:-5.4.250-unkernel}
-# eth0 keeps the address the base system gave it (10.0.2.15/24): redroid's
-# EthernetService configures eth0 as STATIC from it. Without an address,
-# NetworkStack's IpClient crashes on a null LinkAddress and takes
-# system_server down with it ("Lost network stack"), so Android never boots.
 [ -f /mnt/host/android-kernel-config.gz ] && [ -w /proc/config.gz ] &&
 	cat /mnt/host/android-kernel-config.gz > /proc/config.gz
 # Wayland relay (wlandr): when the host offers /dev/kwshm (browser with wland),
@@ -297,6 +297,11 @@ rm -f /tmp/sysrq-null && mknod -m 666 /tmp/sysrq-null c 1 3
 # init sets ro.boottime.init from FIRST_STAGE_STARTED_AT, boot clock in ns:
 # here the start of the init below (/proc/uptime counts the boot clock).
 STARTED_AT=$(awk '{printf "%.0f", $1 * 1e9}' /proc/uptime)
+# init shares Alpine's network namespace, so eth0 keeps the address the base
+# system gave it (10.0.2.15/24): redroid's EthernetService configures eth0 as
+# STATIC from it. Without an address, NetworkStack's IpClient crashes on a
+# null LinkAddress and takes system_server down with it ("Lost network
+# stack"), so Android never boots.
 # After the pivot only shell built-ins run: Alpine's programs are under the
 # old root, and Android's need the linker in /apex, empty until init mounts
 # it. So init's environment is cleared before (env -i, with Alpine's PATH for
