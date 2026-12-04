@@ -24,6 +24,9 @@
 <link rel="alternate" type="text/markdown" href="/llms.txt" title="llms.txt">
 <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- The SDK (android.js imports it, so the browser would find it only after android.js) -->
+<link rel="modulepreload" href="./sdk/web.mjs">
+<link rel="modulepreload" href="./sdk/_chunks/core.mjs">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Undroid">
 <meta property="og:locale" content="en_US">

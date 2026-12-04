@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// From "kernel booted" to "Android's init is running": the bring-up scripts
-// go into the guest's /mnt/host, then android-init.sh starts Android's init.
+// The page's boot: the downloads before the kernel starts, then from
+// "kernel booted" to "Android's init is running": the bring-up scripts go
+// into the guest's /mnt/host, then android-init.sh starts Android's init.
 // The guest's exec and the page's fetch come in as arguments, so node can
 // drive this with a fake vm.
 
@@ -9,6 +10,24 @@
  * @typedef {(cmd: string, opts?: { input?: string | Uint8Array, timeout?: number }) => Promise<ExecResult>} Exec
  * @typedef {{ name: string, bytes: Uint8Array }} GuestFile
  */
+
+/**
+ * The kernel's bytes and the /data disk, downloaded at the same time (a new
+ * disk's template alone is 36 MB). createKernel takes the kernel as bytes and
+ * still unpacks it and derives its SMP build itself.
+ * @template D
+ * @param {(url: string) => Promise<any>} fetchFn
+ * @param {string} kernelUrl
+ * @param {() => Promise<D>} dataDisk
+ * @returns {Promise<[Uint8Array, D]>}
+ */
+export function kernelAndData(fetchFn, kernelUrl, dataDisk) {
+	const kernel = fetchFn(kernelUrl).then(async (res) => {
+		if (!res.ok) throw new Error(`${kernelUrl}: HTTP ${res.status}`);
+		return new Uint8Array(await res.arrayBuffer());
+	});
+	return Promise.all([kernel, dataDisk()]);
+}
 
 /**
  * Fetch the scripts (docker/ on the server, ./scripts/ on the page), all at once.

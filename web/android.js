@@ -16,7 +16,7 @@
 // started with UNDROID_TEST_HOOKS=1).
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
-import { fetchScripts, copyScripts, runInit } from "./boot.js";
+import { kernelAndData, fetchScripts, copyScripts, runInit } from "./boot.js";
 import { syncWhenHidden, keepData } from "./storage.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
@@ -695,15 +695,16 @@ async function main() {
 		if (el) el.disabled = false;
 	}
 	ui.stage("Starting the Linux kernel…", 8);
+	const [kernel, data] = await kernelAndData(fetch, "./kernel.wasm", () => dataDisk(img.hosted));
 	const [vm, scripts] = await Promise.all([createKernel({
-		kernel: "./kernel.wasm",
+		kernel,
 		initrd: "./base.cpio",
 		cmdline: CMDLINE,
 		distro: img.distro,
 		disks: [
 			{ kind: "http", url: abs(img.system), readOnly: true },
 			{ kind: "http", url: abs(img.vendor), readOnly: true },
-			await dataDisk(img.hosted),
+			data,
 		],
 		cpus,
 		memoryMiB: mem,
