@@ -4,6 +4,17 @@
 # root android-chroot.sh assembles, with a minimal /vendor, then report how
 # far the boot got: init's log, the running processes, properties, services.
 #   android-init.sh [seconds]   (how long to let it boot, default 60)
+
+# init.usb.rc ($1) with adbd's service replaced by one that does nothing,
+# and not updatable, so init also refuses the adbd APEX's own definition.
+# Fails unless it defines adbd exactly once.
+stub_adbd() {
+	awk '/^service adbd[ \t]/ { n++; print "service adbd /system/bin/true"; print "    oneshot"; skip = 1; next }
+		skip && /^[ \t]/ { next }
+		{ skip = 0; print }
+		END { exit n != 1 }' "$1"
+}
+[ -z "${ANDROID_INIT_SOURCE_ONLY:-}" ] || return 0
 WAIT=${1:-60}
 A=/android
 /mnt/host/android-chroot.sh none >/dev/null 2>&1
@@ -220,39 +231,10 @@ exit 0
 EOF
 	mount --bind /tmp/undroid-fix-launcher.sh $A/system/bin/undroid-fix-launcher.sh 2>/dev/null || true
 fi
-# The 32-bit strip removed programs init still names (mediaserver, drmserver,
-# the Waydroid composer and camera HALs). init restarts a missing program for
-# the whole boot. APEX bins live under /apex, empty until init mounts it, so
-# only /system and /vendor are checked.
-n=0
-for rc in $A/system/etc/init/*.rc $A/system/etc/init/hw/*.rc; do
-	[ -f "$rc" ] || continue
-	out=/tmp/rc-missing.${rc##*/}
-	awk -v root="$A" '
-		function gone(bin) {
-			if (bin !~ /^\/(system|vendor)\//) return 0
-			return system("[ -e " root bin " ]") != 0
-		}
-		/^service / {
-			if (gone($3)) {
-				print "service " $2 " /system/bin/true"
-				print "    oneshot"
-				skip = 1
-				next
-			}
-			skip = 0
-			print
-			next
-		}
-		skip && /^[ \t]/ { next }
-		{ skip = 0; print }
-	' "$rc" > "$out"
-	if ! cmp -s "$rc" "$out"; then
-		mount --bind "$out" "$rc"
-		n=$((n + 1))
-	fi
-done
-[ "$n" = 0 ] || echo "rc: $n file(s) with missing programs replaced"
+# adbd stays off on purpose: the build is userdebug (ro.debuggable=1), so adb on the guest's network would be open to any app.
+USB=$A/system/etc/init/hw/init.usb.rc
+stub_adbd $USB > /tmp/init.usb.rc || { echo "android-init.sh: ${USB#$A} does not define service adbd exactly once"; exit 1; }
+mount --bind /tmp/init.usb.rc $USB
 dmesg -c >/dev/null
 # keep kernel messages off the console (read with dmesg below); KMSG=1:
 # on it (init's log survives a crash of the machine)
