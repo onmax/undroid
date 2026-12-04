@@ -29,6 +29,18 @@ select_apks() {
 	fi
 	echo "$all" | grep -viE "$other" || :
 }
+# $1: install session, $2: the APK paths, one per line
+write_splits() {
+	n=0
+	while IFS= read -r a; do
+		n=$((n + 1))
+		chmod 644 "$a"
+		w=$($PM install-write -S "$(stat -c %s "$a")" "$1" "$n-$(basename "$a")" "$(apath "$a")" 2>&1 </dev/null)
+		case "$w" in *Success*) ;; *) $PM install-abandon "$1" >/dev/null 2>&1; fail "writing $(basename "$a"): $w" ;; esac
+	done <<EOF
+$2
+EOF
+}
 [ -z "${ANDROID_INSTALL_SOURCE_ONLY:-}" ] || return 0
 f=$1
 role=$2
@@ -65,13 +77,7 @@ case "$f" in
 	out=$($PM install-create -r -g 2>&1)
 	sid=$(echo "$out" | sed -n 's/.*\[\([0-9]*\)\].*/\1/p')
 	[ -n "$sid" ] || fail "install session: $out"
-	n=0
-	for a in $apks; do
-		n=$((n + 1))
-		chmod 644 "$a"
-		w=$($PM install-write -S "$(stat -c %s "$a")" "$sid" "$n-$(basename "$a")" "$(apath "$a")" 2>&1)
-		case "$w" in *Success*) ;; *) $PM install-abandon "$sid" >/dev/null 2>&1; fail "writing $(basename "$a"): $w" ;; esac
-	done
+	write_splits "$sid" "$apks"
 	out=$($PM install-commit "$sid" 2>&1)
 	# Game data (.xapk): Android/obb/PACKAGE/ to the shared storage
 	if [ -d "$d/Android/obb" ] && echo "$out" | grep -q Success; then
