@@ -11,16 +11,24 @@
 
 # init.usb.rc ($1) with adbd's service replaced by one that does nothing,
 # and not updatable, so init also refuses the adbd APEX's own definition.
-# Fails unless it defines adbd exactly once.
+# Fails unless it defines adbd exactly once. adbd stays off on purpose: the
+# build is userdebug (ro.debuggable=1), so adb on the guest's network would be
+# open to any app.
 stub_adbd() {
 	awk '/^service adbd[ \t]/ { n++; print "service adbd /system/bin/true"; print "    oneshot"; skip = 1; next }
 		skip && /^[ \t]/ { next }
 		{ skip = 0; print }
 		END { exit n != 1 }' "$1"
 }
-[ -z "${ANDROID_INIT_SOURCE_ONLY:-}" ] || return 0
 # The last line of a failed run: the page shows it.
 fail() { echo "android-init.sh: $1"; exit 1; }
+init_exited() {
+	wait $INIT
+	rc=$?
+	echo "=== init stdout/stderr:"; tail -20 /tmp/init.out
+	fail "Android's init exited (status $rc)"
+}
+[ -z "${ANDROID_INIT_SOURCE_ONLY:-}" ] || return 0
 WAIT=${1:-60}
 A=/android
 /mnt/host/android-chroot.sh none 2>&1
@@ -238,7 +246,6 @@ exit 0
 EOF
 	mount --bind /tmp/undroid-fix-launcher.sh $A/system/bin/undroid-fix-launcher.sh 2>/dev/null || true
 fi
-# adbd stays off on purpose: the build is userdebug (ro.debuggable=1), so adb on the guest's network would be open to any app.
 USB=$A/system/etc/init/hw/init.usb.rc
 stub_adbd $USB > /tmp/init.usb.rc || fail "${USB#$A} does not define service adbd exactly once"
 mount --bind /tmp/init.usb.rc $USB
@@ -297,15 +304,12 @@ rm -f /tmp/sysrq-null && mknod -m 666 /tmp/sysrq-null c 1 3
 # init sets ro.boottime.init from FIRST_STAGE_STARTED_AT, boot clock in ns:
 # here the start of the init below (/proc/uptime counts the boot clock).
 STARTED_AT=$(awk '{printf "%.0f", $1 * 1e9}' /proc/uptime)
-# init shares Alpine's network namespace, so eth0 keeps the address the base
-# system gave it (10.0.2.15/24): redroid's EthernetService configures eth0 as
-# STATIC from it. Without an address, NetworkStack's IpClient crashes on a
-# null LinkAddress and takes system_server down with it ("Lost network
-# stack"), so Android never boots.
-# After the pivot only shell built-ins run: Alpine's programs are under the
-# old root, and Android's need the linker in /apex, empty until init mounts
-# it. So init's environment is cleared before (env -i, with Alpine's PATH for
-# the steps up to the pivot), and after it the shell unsets its own variables.
+# No -n: init shares Alpine's network namespace, so eth0 keeps 10.0.2.15/24.
+# Without an address NetworkStack's IpClient crashes and Android never boots.
+# env -i is before the pivot: afterwards only shell built-ins run (Alpine's
+# programs are under the old root, Android's need /apex, empty until init
+# mounts it). SHLVL is unset there because the host busybox 1.37 exports it
+# after env -i.
 env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin unshare -p -f -m -u sh -c "{ [ -w /proc/sys/kernel/osrelease ] && echo $RELEASE > /proc/sys/kernel/osrelease || true; } &&
 	mount --make-rprivate / && mount -t proc proc $A/proc && mount --bind /tmp/sysrq-null $A/proc/sysrq-trigger && cd $A &&
 	pivot_root . debug_ramdisk/.oldroot && cd / && unset OLDPWD PWD SHLVL &&
@@ -314,10 +318,7 @@ env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin unshare -p -f -m -u sh -c "{ [ -w /pro
 INIT=$!
 # REPORT=0 (the page, which reads no report): wait on init, say how it ended
 if [ "${REPORT:-1}" = 0 ]; then
-	wait $INIT
-	rc=$?
-	echo "=== init stdout/stderr:"; tail -20 /tmp/init.out
-	fail "Android's init exited (status $rc)"
+	init_exited
 fi
 i=0
 while [ $i -lt $WAIT ] && kill -0 $INIT 2>/dev/null; do sleep 5; i=$((i + 5)); done
@@ -355,4 +356,4 @@ if [ -f /mnt/host/hello.dex ]; then
 		echo "rc=$? jit=$jit $(( ($(date +%s%N) - s) / 1000000 )) ms"
 	done
 fi
-kill -0 $INIT 2>/dev/null || { wait $INIT; fail "Android's init exited (status $?)"; }
+kill -0 $INIT 2>/dev/null || init_exited
