@@ -16,7 +16,7 @@
 // started with UNDROID_TEST_HOOKS=1).
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
-import { kernelAndData, fetchScripts, copyScripts, runInit } from "./boot.js";
+import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady } from "./boot.js";
 import { syncWhenHidden, keepData } from "./storage.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
@@ -138,12 +138,7 @@ function wireApkInstall(exec, box, ready) {
 		if (!ext) return say(`${file.name}: not an Android app (.apk, .apkm, .xapk or .apks)`);
 		const path = `/android/data/local/tmp/install-${Date.now()}.${ext}`;
 		// The package manager takes apps once Android has started
-		let started = false;
-		await Promise.race([ready, new Promise((r) => setTimeout(r, 300))]).then(() => { started = true; });
-		if (!started || !ready.done) {
-			say(`${file.name}: waiting for Android to finish starting…`, true);
-			await ready;
-		}
+		await untilReady(ready, () => say(`${file.name}: waiting for Android to finish starting…`, true));
 		const mb = (file.size / 1048576).toFixed(1);
 		try {
 			let r = await exec(`mkdir -p /android/data/local/tmp && : > ${path}`);

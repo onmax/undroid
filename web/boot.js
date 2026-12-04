@@ -94,3 +94,15 @@ export async function runInit(exec, { wayland, dpi }) {
 	const last = String(r.stdout || "").trim().split("\n").pop();
 	return last.startsWith("android-init.sh: ") ? last : `android-init.sh ended (exit ${r.exitCode})${last ? `: ${last}` : ""}`;
 }
+
+/**
+ * Wait until Android has booted (`ready`, whose `done` is set once it has),
+ * calling `waiting` at once when it has not yet.
+ * @param {Promise<void> & { done?: boolean }} ready
+ * @param {() => void} waiting
+ */
+export async function untilReady(ready, waiting) {
+	if (ready.done) return;
+	waiting();
+	await ready;
+}
