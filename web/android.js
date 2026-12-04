@@ -102,7 +102,7 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !document.documentElement.cl
 addEventListener("error", (e) => log(`error: ${e.message}`));
 addEventListener("unhandledrejection", (e) => log(`error: ${e.reason?.stack || e.reason}`));
 
-const SCRIPTS = ["android-chroot.sh", "android-init.sh", "android-boot.sh", "android-hwc.sh", "android-gfx.sh", "android-vintf.sh", "android-crash.sh",
+const SCRIPTS = ["android-chroot.sh", "android-ns.sh", "android-init.sh", "android-boot.sh", "android-hwc.sh", "android-gfx.sh", "android-vintf.sh", "android-crash.sh",
 	"android-net.sh", "android-timeline.sh", "android-install.sh", "android-webview.sh", "android-kernel-config.gz",
 	"install-webview.apk.gz"];
 // kwinput.touch=1: the tablet is a touchscreen (BTN_TOUCH, INPUT_PROP_DIRECT)

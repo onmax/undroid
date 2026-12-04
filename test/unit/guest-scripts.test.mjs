@@ -89,3 +89,24 @@ test("android-chroot.sh stage reports ok for a successful command with long outp
 	assert.match(report[2], /^STAGE bad: FAIL \(rc 3,/);
 	assert.equal(lines(r.stdout).filter((l) => /^\d+$/.test(l)).length, 25 + 5 + 25);
 });
+
+// ps -o pid,args as the guest prints it: Alpine's init, the first-stage init
+// that is not Android's, Android's init and its subcontext children
+const PS = ["PID   COMMAND", "1 /sbin/init", "9 /system/bin/init selinux_setup", "412 /system/bin/init second_stage androidboot.hardware=redroid",
+	"530 /system/bin/init subcontext u:r:vendor_init:s0 15", "531 /system/bin/ueventd"];
+const ns = (ps) => ash(`ps() { printf '%s\\n' ${ps.map((l) => `'${l}'`).join(" ")}; }
+	. ${docker("android-ns.sh")}
+	echo "IPID=$IPID"; echo "CH=$CH"`);
+
+test("android-ns.sh finds Android's second-stage init and enters its namespaces", opts, () => {
+	const r = ns(PS);
+	assert.equal(r.status, 0, r.stderr);
+	const [ipid, ch] = lines(r.stdout);
+	assert.equal(ipid, "IPID=412");
+	assert.match(ch, /^CH=\S*nsenter -t 412 -m -p -u -r -w$/);
+});
+
+test("android-ns.sh leaves IPID empty when Android is not running", opts, () => {
+	const r = ns(PS.slice(0, 3));
+	assert.equal(lines(r.stdout)[0], "IPID=");
+});

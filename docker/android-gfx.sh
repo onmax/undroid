@@ -3,8 +3,7 @@
 # Guest: after android-init.sh, the state of Android's graphics stack:
 # services, DRM devices, the log of surfaceflinger, the composer, the
 # allocator and Mesa, crashes, and what surfaceflinger reports.
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 echo "=== graphics services:"
 $CH /system/bin/getprop | grep -E "init.svc.(surfaceflinger|vendor.hwcomposer|vendor.graphics|vendor.gralloc|bootanim|zygote)|sys.boot_completed|ro.hardware.(egl|gralloc)|hwcomposer.mode|service.bootanim"
 echo "=== /dev/dri:"; $CH /system/bin/ls -l /dev/dri 2>&1

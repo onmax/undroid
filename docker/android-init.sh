@@ -327,9 +327,8 @@ echo "=== processes:"; ps -o pid,user,stat,args | grep -vE "\[|ps -o|grep|sleep|
 echo "=== selinux enforce: $(cat $A/sys/fs/selinux/enforce 2>/dev/null)"
 
 
-# Inside init's mount namespace and root (where apexd mounted the APEXes).
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="$(command -v nsenter) -t $IPID -m -p -r -w"
+# Inside init's namespaces and root (where apexd mounted the APEXes).
+. /mnt/host/android-ns.sh
 echo "=== properties:"; $CH /system/bin/getprop 2>&1 | grep -E "init.svc\.|sys.boot_completed|ro.build.version.sdk|apexd.status" | head -${PROP_LINES:-60}
 echo "=== binder services:"; timeout 10 $CH /system/bin/cmd -l 2>&1 | grep -v ld.config | tr '\n' ' ' | fold -w 150; echo
 echo "=== crashes (logcat -b crash):"; timeout 10 $CH /system/bin/logcat -d -b crash 2>/dev/null | grep -v ld.config | head -${CRASH_LINES:-60}
