@@ -149,6 +149,12 @@ for (const [name, text] of [["no adbd service", USB_RC.replace(/^service adbd/m,
 	});
 }
 
+test("android-init.sh init_exited ends with init's status and its output", opts, () => {
+	const r = ash(`. ${docker("android-init.sh")}; tail() { echo boom; }; sh -c 'exit 3' & INIT=$!; init_exited`, { ANDROID_INIT_SOURCE_ONLY: "1" });
+	assert.equal(r.status, 1);
+	assert.deepEqual(lines(r.stdout).slice(-3), ["=== init stdout/stderr:", "boom", "android-init.sh: Android's init exited (status 3)"]);
+});
+
 // Outside the guest there is no /android: the script must stop at its first check
 test("android-init.sh ends with one line for the page when Android's init is missing", existsSync("/android") ? { skip: "this machine has /android" } : opts, () => {
 	const r = spawnSync("busybox", ["ash", docker("android-init.sh"), "1"], { encoding: "utf8", env: { PATH: process.env.PATH } });
