@@ -11,10 +11,10 @@
 // DNS needs nothing more. UDP (stream type 2) is refused: Workers have no
 // UDP sockets.
 //
-// Limits: no mail ports; no private, loopback or link-local addresses; a few
-// streams at a time and a traffic cap per WebSocket. A Workers connection may
-// have only 6 outbound sockets open at once (free plan); more wait for one to
-// close.
+// Limits: no mail ports; no private, loopback or link-local addresses;
+// MAX_STREAMS streams and a traffic cap per WebSocket. Cloudflare dials at
+// most 6 sockets at a time per request and queues the rest until one opens,
+// so the relay does not queue dials itself.
 
 const T_CONNECT = 1, T_DATA = 2, T_CONTINUE = 3, T_CLOSE = 4;
 const R_NORMAL = 0x02, R_NETWORK = 0x03, R_INVALID = 0x41, R_UNREACHABLE = 0x42, R_TIMEOUT = 0x43, R_BLOCKED = 0x48, R_THROTTLED = 0x49;
@@ -23,8 +23,8 @@ const S_TCP = 0x01;
 const BUFFER = 128;
 /** Largest DATA payload sent (the client accepts packets up to 64 KiB). */
 const MAX_PAYLOAD = 65536 - 5;
-/** Streams open at once per WebSocket (outbound sockets: 6 per Worker request on the free plan). */
-const MAX_STREAMS = 6;
+/** Streams open at once per WebSocket, past the 6 dials Cloudflare runs at once: a page load's parallel connections. */
+const MAX_STREAMS = 24;
 /** Bytes either way per WebSocket before it is closed. */
 const SESSION_BYTES = 128 * 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -124,7 +124,7 @@ export function wispSession(ws, connect) {
 		const host = new TextDecoder().decode(data.subarray(8));
 		if (kind !== S_TCP) return send(packet(T_CLOSE, id, Uint8Array.of(R_INVALID)));
 		if (!host || port === 0 || BLOCKED_PORTS.has(port) || blockedHost(host)) return send(packet(T_CLOSE, id, Uint8Array.of(R_BLOCKED)));
-		if (streams.size >= 4 * MAX_STREAMS) return send(packet(T_CLOSE, id, Uint8Array.of(R_THROTTLED)));
+		if (streams.size >= MAX_STREAMS) return send(packet(T_CLOSE, id, Uint8Array.of(R_THROTTLED)));
 		const st = { socket: null, chain: null, written: 0, pending: 0 };
 		streams.set(id, st);
 		let socket;
