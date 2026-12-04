@@ -26,3 +26,13 @@ test("no script reads web/android.js as text", () => {
 	for (const f of readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".mjs")))
 		assert.doesNotMatch(readFileSync(join(root, "scripts", f), "utf8"), /readFileSync\([^)]*android\.js/, f);
 });
+
+test("index.html does not copy the screen presets: the page writes the option titles from SCREEN_PRESETS", () => {
+	const html = readFileSync(join(root, "web/index.html"), "utf8");
+	for (const tag of html.match(/<button[^>]*data-screen=[^>]*>/g)) assert.doesNotMatch(tag, /title=/, tag);
+});
+
+test("the page has no dead counters, unused box argument or innerHTML", () => {
+	assert.doesNotMatch(android, /st\.(gl|fb)\b|innerHTML|wireApkInstall\(exec, box/);
+	assert.equal(android.match(/gpuCommits: 0/g).length, 1);
+});

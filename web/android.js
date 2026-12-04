@@ -19,7 +19,7 @@ import { wireInput } from "./input.js";
 import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady, bootProbeCmd, SCREEN_PROBE_CMD } from "./boot.js";
 import { syncWhenHidden, keepData } from "./storage.js";
 import { DATA_TEMPLATE, DISTRO_FILE, RUN_FILES, SCRIPTS } from "./files.js";
-import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
+import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, SCREEN_PRESETS, PX_DEFAULT } from "./screen.js";
 
 const q = new URLSearchParams(location.search);
 const screenSize = screenChoice(q);
@@ -89,9 +89,9 @@ const ui = (() => {
 			$("error-text").textContent = text;
 			$("error").hidden = false;
 		},
-		chip(id, html, on = false) {
+		chip(id, text, on = false) {
 			const el = $(id);
-			el.innerHTML = html;
+			el.textContent = text;
 			el.classList.toggle("on", on);
 		},
 	};
@@ -114,7 +114,7 @@ const CMDLINE = "console=hvc0 rdinit=/init kw.user=root printk.devkmsg=on log_bu
  * Each is copied into Android's /data/local/tmp in pieces and installed with
  * its package manager (android-install.sh); the result shows on the screen.
  */
-function wireApkInstall(exec, box, ready) {
+function wireApkInstall(exec, ready) {
 	const drop = document.getElementById("drop");
 	const status = document.getElementById("apk-status");
 	const picks = ["apk-pick", "apk-fab"].map((id) => document.getElementById(id)).filter(Boolean);
@@ -295,7 +295,6 @@ async function autotaps(vm) {
 /** Paint the display (KMS fallback): the scanout's frames from the renderer (3D), else the 2D frame. */
 function paint(vm, canvas, isSuperseded) {
 	const ctx = canvas.getContext("2d");
-	const st = { gl: 0, fb: 0 };
 	let raf = 0;
 	const frame = () => {
 		if (isSuperseded()) {
@@ -308,26 +307,27 @@ function paint(vm, canvas, isSuperseded) {
 			canvas.height = m.height;
 		}
 		const drew = vm.gl?.gpu?.drawFrame(ctx, false);
-		if (drew) st.gl++;
-		else if (drew === null && m) {
+		if (drew === null && m) {
 			const f = vm.frame();
 			if (f) {
 				ctx.putImageData(new ImageData(f.data, f.width), 0, 0);
-				st.fb++;
 			}
 		}
 		raf = requestAnimationFrame(frame);
 	};
-	st.kick = () => { if (!raf && !isSuperseded()) raf = requestAnimationFrame(frame); };
-	st.kick();
-	return st;
+	const kick = () => { if (!raf && !isSuperseded()) raf = requestAnimationFrame(frame); };
+	kick();
+	return { kick };
 }
+
+/** What attachWayland reports; also the state before it runs, and when Wayland is off. */
+const wlState = () => ({ active: false, commits: 0, gpuCommits: 0, gpuImages: 0, shmReads: 0, activeWin: null });
 
 /** Wayland host (wland): serves wlandr on vsock:1023 with zero-copy virtio-gpu dmabuf + kwshm. */
 function attachWayland(vm, box, stage, kmsCanvas, onActive) {
 	const WAYLAND_PORT = 1023;
 	const XRGB8888 = 0x34325258, XBGR8888 = 0x34324258;
-	const st = { active: false, commits: 0, gpuCommits: 0, gpuImages: 0, shmReads: 0, activeWin: null };
+	const st = wlState();
 	if (!vm.vsock || !vm.shm) return st;
 
 	const fit = () => {
@@ -627,6 +627,11 @@ if (screenCanvas) [screenCanvas.width, screenCanvas.height] = [screenSize.width,
 wireChoiceChip("chip-cpu", "cpus", guestCpus(), CPU_DEFAULT);
 wireChoiceChip("chip-mem", "mem", guestMem(), MEM_DEFAULT);
 wireChoiceChip("chip-net", "net", guestNet(), NET_DEFAULT);
+for (const btn of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#chip-screen [data-screen]"))) {
+	const id = btn.dataset.screen;
+	const { scaled, exact } = SCREEN_PRESETS[id];
+	btn.title = `${id.replace("x", "×")} dp: ${scaled.width}×${scaled.height} at ${scaled.dpi} dpi, or ${exact.width}×${exact.height} at ${exact.dpi} dpi exact${id === SCREEN_DEFAULT ? " (default)" : ""}`;
+}
 wireChoiceChip("chip-screen", "screen", screenSize.id, SCREEN_DEFAULT);
 wireChoiceChip("chip-px", "px", screenSize.exact ? "exact" : "scaled", PX_DEFAULT);
 if (screenSize.custom) {
@@ -678,7 +683,7 @@ async function main() {
 	let markExec;
 	const execReady = new Promise((r) => { markExec = r; });
 	const execLater = (cmd, opts) => execReady.then((run) => run(cmd, opts));
-	const installApks = wireApkInstall(execLater, document.getElementById("screen-box"), androidReady);
+	const installApks = wireApkInstall(execLater, androidReady);
 	for (const id of ["apk-pick", "apk-fab"]) {
 		const el = /** @type {HTMLButtonElement | null} */ (document.getElementById(id));
 		if (el) el.disabled = false;
@@ -713,7 +718,7 @@ async function main() {
 	const box = document.getElementById("screen-box");
 	const canvas = document.getElementById("screen");
 	const stage = document.getElementById("wl-stage");
-	let wl = { active: false, commits: 0, gpuCommits: 0, gpuImages: 0, shmReads: 0, activeWin: null };
+	let wl = wlState();
 	const st = paint(vm, canvas, () => wl.active);
 	if (useWayland) wl = attachWayland(vm, box, stage, canvas, (active) => { if (!active) st.kick(); });
 	wireInput(vm, box, { win: window, domCodeToLinux, BTN_LEFT });

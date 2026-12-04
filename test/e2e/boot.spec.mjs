@@ -25,6 +25,12 @@ test("screen chips follow the URL", async ({ page }) => {
 	expect(box.width / box.height).toBeCloseTo(540 / 1200, 2);
 });
 
+test("the screen options say their size, from the presets", async ({ page }) => {
+	await page.goto("/?idle=1");
+	await expect(page.locator('#chip-screen [data-screen="411x914"]')).toHaveAttribute("title", "411×914 dp: 540×1200 at 210 dpi, or 1080×2400 at 420 dpi exact");
+	await expect(page.locator('#chip-screen [data-screen="360x640"]')).toHaveAttribute("title", /\(default\)$/);
+});
+
 test("a custom screen size shows in the panel", async ({ page }) => {
 	await page.goto("/?idle=1&screen=1080x2340@450");
 	await expect(page.locator('#chip-screen [aria-pressed="true"]')).toHaveCount(0);
