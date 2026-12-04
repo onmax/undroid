@@ -1,5 +1,18 @@
 # Android on unkernel: build and bring-up
 
+## From a fresh clone to a booting page
+
+```sh
+pnpm install                # Node 24 or newer
+pnpm run fetch-alpine       # Alpine, as distros/alpine.erofs
+pnpm run fetch-images       # the built files in run/, as images.json pins them
+pnpm run dev                # serves http://127.0.0.1:8788/ and opens it
+```
+
+`pnpm run dev` lists any file still missing. To build the kernel and the
+images yourself instead of downloading them, read on: Build below, then the
+last block of "Android 16: redroid and microG", which lists what goes in `run/`.
+
 unkernel's `kernel/build.sh` needs a Linux host, so the kernels are built in
 Docker (Colima). The source and build outputs live in the Docker volume
 `unkernel-work` (the kernel tree needs a case-sensitive file system).
@@ -21,26 +34,28 @@ docker run --rm -v "$PWD/.build/unkernel-src:/host:ro" -v unkernel-work:/src und
 docker run --rm -v unkernel-work:/src undroid-kernel-build bash -c \
   'zig build -Dkwemu-jit=true && KW_SMP=0 kernel/build.sh kernel && KW_SMP=0 kernel/build.sh base'
 
-# apply our patches and build both kernels
+# apply our patches and build the three kernels
 docker run --rm -v unkernel-work:/src -v "$PWD/patches:/p:ro" undroid-kernel-build bash -c \
   'git -C vendor/src/linux-wasm-kernel -c user.name=undroid -c user.email=undroid@localhost \
      am /p/kernel/*.patch && git apply /p/unkernel/*.patch &&
-   KW_SMP=0 kernel/build.sh kernel && kernel/build.sh android'
+   KW_SMP=0 kernel/build.sh kernel && kernel/build.sh android && kernel/build.sh android-smp'
 ```
 
-Two kernels come out of the same tree:
+Three kernels come out of the same tree. The page boots the SMP Android one
+(`kernel.wasm` in `run/`):
 
 | Kernel | Config | Output | Size (lowered / gzip -9) |
 | --- | --- | --- | --- |
 | default (the page's, Linux distros) | `kw_defconfig` | `vendor/build/kernel/vmlinux32.wasm` | 8.29 MB / 2.73 MB, as upstream |
 | Android | `kw_defconfig` + `kw_android.config` | `vendor/build/kernel-android/vmlinux32.wasm` | 10.75 MB / 3.59 MB |
+| Android SMP (the page's Android) | `kw_defconfig` + `kw_smp.config` + `kw_android.config` + `kw_android_smp.config` | `vendor/build/kernel-android-smp/vmlinux32.wasm` | not measured |
 
 The patches:
 
 - `patches/unkernel/0001`: kwemu top-byte-ignore (bionic tags heap pointers;
   only the TLB-miss path changes, so untagged code runs as before).
-- `patches/unkernel/0002`: `kernel/build.sh android`.
-- `patches/kernel/0001-0003` (both kernels): a park point for kauditd, the
+- `patches/unkernel/0002`: `kernel/build.sh android` and `kernel/build.sh android-smp`.
+- `patches/kernel/0001-0003` (all the kernels): a park point for kauditd, the
   tagged-address ABI, `mmap_rnd_compat_bits` and efficient unaligned access.
 - `patches/kernel/0004`: the `selinux_permissive` boot parameter (writes to
   `/sys/fs/selinux/enforce` succeed and change nothing).
@@ -48,6 +63,16 @@ The patches:
   (default LSM), audit, cgroup controllers, `ANON_VMA_NAME`, IPv6 with policy
   routing, netfilter (legacy iptables and ip6tables tables, the matches and
   targets netd uses, XFRM for `-m policy`), socket destroy, tc with BPF.
+- `patches/kernel/0006`: `xt_quota2`, from Android's common kernel.
+- `patches/kernel/0007`: virtio-gpu scans out XBGR8888 and ABGR8888.
+- `patches/kernel/0008-0009`: `UTS_NS_OSRELEASE` (the release is writable in a
+  UTS namespace) and `PROC_CONFIG_GZ_WRITABLE` (userspace writes `/proc/config.gz`).
+- `patches/kernel/0010`: `kwinput.touch=1`, the tablet as a touchscreen.
+- `patches/kernel/0011`: `kw_android.config` drops `BPF_CGDEV_ONLY`, for full eBPF.
+- `patches/kernel/0012-0013`: the memfd ashmem ioctl shim and its config.
+- `patches/kernel/0014-0015`: interpreted BPF programs reported as JIT-compiled,
+  and `BPF_INTERP_AS_JIT` in `kw_android.config`.
+- `patches/kernel/0016`: `kw_android_smp.config`, cpuset v1 for Android 16.
 
 No new wasm imports in either kernel.
 
@@ -82,7 +107,7 @@ Both go in the volume as `android/system.img` and `android/vendor.img`.
 ```sh
 docker run --rm -v unkernel-work:/src -v "$PWD/distros:/distros:ro" -v "$PWD/docker:/host:ro" \
   undroid-kernel-build node js/cli.ts --kernel vendor/build/kernel-android/vmlinux32.wasm \
-  --distro /distros/alpine-2b4d5ce3a4eaec57.erofs \
+  --distro /distros/alpine.erofs \
   --disk android/system.img:ro --disk android/vendor.img:ro \
   --append "printk.devkmsg=on log_buf_len=16M selinux_permissive androidboot.hardware=ranchu" \
   --mount /host:/mnt/host:ro --user root --mem 2048 --no-net --timeout 600 \
@@ -99,7 +124,8 @@ properties, binder services, crashes and tombstones, and runs `hello.dex`
 (`make-hello-dex.py`) on ART.
 
 Inspection scripts (run in the guest after `android-init.sh`; they enter
-init's namespaces with `nsenter -t <init> -m -p -r`): `android-status.sh`
+init's namespaces with `nsenter -t <init> -m -p -u -r -w`, except
+`android-restarts.sh`, which reads dmesg): `android-status.sh`
 (Java processes, zygote and system_server log), `android-ss.sh` (the first
 system_server's log), `android-restarts.sh` (service deaths and onrestart
 actions), `android-netd.sh` (netd's log), `android-cycle.sh` (one zygote
@@ -313,12 +339,13 @@ key (`persist: "waydroid-data-preboot-1"`) names this image: a new data.img
 needs a new key, since an overlay only fits the image it was written on.
 
 In the browser (4 CPUs, virgl on WebGL 2): boot_completed and Launcher3 in about
-2 minutes (docs/android-waydroid-home.png), ethernet validated. A first
+2 minutes, ethernet validated. A first
 boot on a blank /data did not reach the launcher in 20 minutes there.
 
 ## Boot time (2026-12-01)
 
-`android-timeline.sh` (also in the page's reports, `timeline-NN.txt`) prints
+`android-timeline.sh` (the page runs it with `?timeline=S`, S seconds after
+boot, and logs the result) prints
 when init's services started (ro.boottime.*) and Android's boot milestones,
 in seconds since the kernel started. Pre-booted /data, 4 CPUs:
 
