@@ -10,7 +10,7 @@ It has been tested in Chrome. The page needs WebGL 2 and cross-origin isolation,
 
 ## Run it
 
-Node 24 or newer.
+Node 24.2 or newer.
 
 ```sh
 pnpm install

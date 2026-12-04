@@ -111,3 +111,14 @@ test("every patch in patches/kernel is described in docker/README.md", () => {
 	const unnamed = patchFiles("kernel").filter((f) => !named.has(f.slice(0, 4)));
 	assert.deepEqual(unnamed, []);
 });
+
+// The lines that tell a reader which Node runs the project (not the Docker image's Node)
+test("the Node version the READMEs ask for is the minimum in package.json's engines.node", () => {
+	const min = /^>=(\d+(?:\.\d+)*)$/.exec(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).engines.node)?.[1];
+	const stated = READMES.flatMap((f) => readFileSync(join(root, f), "utf8").split("\n").flatMap((line) => {
+		const m = /^(?:Node |pnpm install\s+# Node )(\d+(?:\.\d+)*) or newer/.exec(line);
+		return m ? [`${f}: ${m[1]}`] : [];
+	}));
+	assert.ok(min && stated.length, "no engines.node or no Node line in the READMEs");
+	assert.deepEqual(stated.filter((s) => !s.endsWith(` ${min}`)), []);
+});
