@@ -16,6 +16,7 @@
 // (tests, on a local dev server started with UNDROID_TEST_HOOKS=1).
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
+import { copyScripts, startInit } from "./boot.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
 const q = new URLSearchParams(location.search);
@@ -745,12 +746,7 @@ async function main() {
 	const exec = (cmd, opts = {}) => vm.exec("sh", ["-c", cmd], { user: "root", timeout: 300_000, ...opts });
 	markExec(exec);
 	// The bring-up scripts into the guest, then Android's init in the background.
-	for (const name of SCRIPTS) {
-		const res = await fetch(`./scripts/${name}`);
-		const input = name.endsWith(".gz") ? new Uint8Array(await res.arrayBuffer()) : await res.text();
-		const r = await exec(`mkdir -p /mnt/host && cat > /mnt/host/${name} && chmod 755 /mnt/host/${name}`, { input });
-		if (r.exitCode !== 0) log(`copy ${name}: exit ${r.exitCode} ${r.stderr}`);
-	}
+	await copyScripts(exec, fetch, SCRIPTS, log);
 	wireOnDemandWebView(exec, androidReady, installApks);
 	// installapk=URL@S (tests): install the APK at URL, on this server,
 	// S seconds after boot, as a dropped file would be
@@ -823,7 +819,7 @@ async function main() {
 	};
 	setTimeout(watchBoot, 8_000);
 	const wait = Number(q.get("wait") || 1800);
-	exec(`REPORT=0 ANDROID_WAYLAND=${useWayland ? 1 : 0} REDROID_DPI=${screenSize.dpi} /mnt/host/android-init.sh ${wait} > /tmp/init-report.txt 2>&1`)
+	startInit(exec, { wayland: useWayland, dpi: screenSize.dpi, wait })
 		.then((r) => log(`android-init.sh ended: exit ${r.exitCode}`)).catch((e) => log(`init: ${e}`));
 	vm.gl?.ready?.then((r) => log(`GL renderer: ${r}`)).catch((e) => log(`GL: ${e}`));
 }
