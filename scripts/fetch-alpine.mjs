@@ -3,7 +3,7 @@
 // The file name is pinned in web/android.js and has to match the image
 // published with the installed unkernel version.
 //   pnpm run fetch-alpine
-import { mkdirSync, readFileSync, symlinkSync, existsSync, unlinkSync, lstatSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchDistro } from "unkernel/node";
@@ -19,9 +19,6 @@ if (basename(got) !== name) {
 }
 const dest = join(root, "distros", name);
 mkdirSync(dirname(dest), { recursive: true });
-if (existsSync(dest)) {
-	const st = lstatSync(dest);
-	if (st.isSymbolicLink() || st.isFile()) unlinkSync(dest);
-}
+rmSync(dest, { force: true });
 symlinkSync(got, dest);
 console.log(dest);
