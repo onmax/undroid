@@ -68,6 +68,12 @@ export async function fetchImages({ manifest, dir, log = console.log }) {
 	}));
 }
 
+/** @param {string} tag @param {string[]} names @param {string[]} assetNames the asset names the release has */
+export function assertReleaseAssets(tag, names, assetNames) {
+	const missing = names.filter((name) => !assetNames.includes(`${name}.zst`));
+	if (missing.length) throw new Error(`release ${tag} lacks ${missing.map((name) => `${name}.zst`).join(", ")}; delete it with gh release delete ${tag} --cleanup-tag and publish again`);
+}
+
 const gh = (args) => execFileSync("gh", args, { cwd: root, encoding: "utf8" }).trim();
 
 async function publish() {
@@ -84,7 +90,9 @@ async function publish() {
 	const tag = `images-${createHash("sha256").update(JSON.stringify(files)).digest("hex").slice(0, 12)}`;
 	const repo = gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]);
 
-	if (spawnSync("gh", ["release", "view", tag, "--repo", repo], { cwd: root, stdio: "ignore" }).status === 0) {
+	const existing = spawnSync("gh", ["release", "view", tag, "--repo", repo, "--json", "assets", "--jq", ".assets[].name"], { cwd: root, encoding: "utf8" });
+	if (existing.status === 0) {
+		assertReleaseAssets(tag, names, existing.stdout.split("\n"));
 		console.log(`${repo} already has release ${tag}`);
 	} else {
 		const staging = join(root, ".build/images");
