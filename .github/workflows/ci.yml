@@ -27,6 +27,8 @@ jobs:
       # shellcheck is preinstalled on ubuntu-latest, so lint-sh.mjs does not need Docker.
       - run: pnpm run lint
       - run: pnpm run typecheck
+      # The guest-script tests run under busybox ash; the runner image does not list busybox.
+      - run: sudo apt-get install -y busybox
       - run: pnpm test
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm exec playwright test --grep-invert "boots Android"
