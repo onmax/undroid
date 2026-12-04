@@ -11,6 +11,12 @@
 // DNS needs nothing more. UDP (stream type 2) is refused: Workers have no
 // UDP sockets.
 //
+// Stream lifecycle: CONNECT dials at once; DATA queues behind the dial and is
+// written in order once it opens; the host's bytes go back as DATA. A stream
+// ends once, whoever ends it (failed or timed-out dial, host EOF or error, the
+// guest's CLOSE, the WebSocket closing): one CLOSE with the reason, none when
+// the guest closed it, and the socket released.
+//
 // Limits: no mail ports; no private, loopback or link-local addresses;
 // MAX_STREAMS streams and a traffic cap per WebSocket. Cloudflare dials at
 // most 6 sockets at a time per request and queues the rest until one opens,
@@ -71,17 +77,10 @@ export function wispSession(ws, connect) {
 	const count = (n) => {
 		bytes += n;
 		if (bytes > SESSION_BYTES && !closed) {
-			for (const id of streams.keys()) send(packet(T_CLOSE, id, Uint8Array.of(R_THROTTLED)));
+			for (const st of streams.values()) st.close(R_THROTTLED);
 			closed = true;
 			try { ws.close(1008, "traffic limit"); } catch {}
 		}
-	};
-	const finish = (id, reason) => {
-		const st = streams.get(id);
-		if (!st) return;
-		streams.delete(id);
-		send(packet(T_CLOSE, id, Uint8Array.of(reason)));
-		try { st.socket?.close(); } catch {}
 	};
 
 	send(packet(T_CONTINUE, 0, u32(BUFFER)));
@@ -103,16 +102,12 @@ export function wispSession(ws, connect) {
 		const type = data[0];
 		const id = new DataView(data.buffer, data.byteOffset).getUint32(1, true);
 		if (type === T_CONNECT) open(id, data);
-		else if (type === T_DATA) write(id, data.subarray(5));
-		else if (type === T_CLOSE) {
-			const st = streams.get(id);
-			if (st) { streams.delete(id); try { st.socket?.close(); } catch {} }
-		}
+		else if (type === T_DATA) streams.get(id)?.write(data.subarray(5));
+		else if (type === T_CLOSE) streams.get(id)?.close();
 	}
 	const end = () => {
 		closed = true;
-		for (const st of streams.values()) try { st.socket?.close(); } catch {}
-		streams.clear();
+		for (const st of streams.values()) st.close();
 	};
 	ws.addEventListener("close", end);
 	ws.addEventListener("error", end);
@@ -125,47 +120,55 @@ export function wispSession(ws, connect) {
 		if (kind !== S_TCP) return send(packet(T_CLOSE, id, Uint8Array.of(R_INVALID)));
 		if (!host || port === 0 || BLOCKED_PORTS.has(port) || blockedHost(host)) return send(packet(T_CLOSE, id, Uint8Array.of(R_BLOCKED)));
 		if (streams.size >= MAX_STREAMS) return send(packet(T_CLOSE, id, Uint8Array.of(R_THROTTLED)));
-		const st = { socket: null, chain: null, written: 0, pending: 0 };
+		let socket, writer, ready;
+		let written = 0, pending = 0;
+		const st = {
+			/** Ends the stream once: CLOSE with `reason` to the guest (none when the guest ended it), socket released. */
+			close(reason) {
+				if (streams.get(id) !== st) return;
+				streams.delete(id);
+				if (reason !== undefined) send(packet(T_CLOSE, id, Uint8Array.of(reason)));
+				try { socket?.close(); } catch {}
+			},
+			/** page -> socket, in order once the dial opens; more credit after each quarter of the buffer */
+			write(payload) {
+				count(payload.length);
+				pending++;
+				ready = ready.then(async () => {
+					if (streams.get(id) !== st) return;
+					await writer.write(payload.slice());
+					written++;
+					pending--;
+					if (written % (BUFFER / 4) === 0) send(packet(T_CONTINUE, id, u32(Math.max(0, BUFFER - pending))));
+				}).catch(() => st.close(R_NETWORK));
+			},
+		};
 		streams.set(id, st);
-		let socket;
 		try {
 			socket = connect({ hostname: host, port }, { allowHalfOpen: false });
 		} catch {
-			return finish(id, R_UNREACHABLE);
+			return st.close(R_UNREACHABLE);
 		}
-		st.socket = socket;
-		const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), CONNECT_TIMEOUT_MS));
-		const opened = Promise.race([socket.opened, timeout]);
-		const writer = socket.writable.getWriter();
-		st.chain = opened.then(() => {});
-		opened.then(async () => {
-			// socket -> page
+		writer = socket.writable.getWriter();
+		const timeout = new Promise((_, reject) => setTimeout(reject, CONNECT_TIMEOUT_MS, R_TIMEOUT));
+		// a failed dial closes the stream before any queued write runs
+		ready = Promise.race([socket.opened, timeout]).then(
+			() => { pipe().catch(() => st.close(R_NETWORK)); },
+			(e) => st.close(e === R_TIMEOUT ? R_TIMEOUT : R_UNREACHABLE),
+		);
+		// socket -> page
+		async function pipe() {
 			const reader = socket.readable.getReader();
 			for (;;) {
 				const { value, done } = await reader.read();
-				if (done || !streams.has(id)) break;
+				if (done || streams.get(id) !== st) break;
 				for (let off = 0; off < value.length; off += MAX_PAYLOAD) {
 					const part = value.subarray(off, off + MAX_PAYLOAD);
 					count(part.length);
 					send(packet(T_DATA, id, part));
 				}
 			}
-			finish(id, R_NORMAL);
-		}).catch((e) => finish(id, /timeout/.test(String(e?.message)) ? R_TIMEOUT : streams.has(id) && st.written === 0 ? R_UNREACHABLE : R_NETWORK));
-		st.writer = writer;
-	}
-
-	function write(id, payload) {
-		const st = streams.get(id);
-		if (!st) return;
-		count(payload.length);
-		st.pending++;
-		// page -> socket, in order; more credit after each quarter of the buffer
-		st.chain = st.chain.then(async () => {
-			await st.writer.write(payload.slice());
-			st.written++;
-			st.pending--;
-			if (st.written % (BUFFER / 4) === 0) send(packet(T_CONTINUE, id, u32(Math.max(0, BUFFER - st.pending))));
-		}).catch(() => finish(id, R_NETWORK));
+			st.close(R_NORMAL);
+		}
 	}
 }
