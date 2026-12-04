@@ -13,7 +13,7 @@ function fixture(t) {
 	mkdirSync(join(root, "scripts"));
 	mkdirSync(join(root, "distros"));
 	mkdirSync(join(root, "node_modules/unkernel"), { recursive: true });
-	writeFileSync(join(root, "web/android.js"), 'const DISTRO = "/distros/alpine.erofs";');
+	copyFileSync(new URL("../../web/files.js", import.meta.url), join(root, "web/files.js"));
 	copyFileSync(new URL("../../scripts/fetch-alpine.mjs", import.meta.url), join(root, "scripts/fetch-alpine.mjs"));
 	const published = join(root, "download/alpine.erofs");
 	mkdirSync(join(root, "download"));

@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { existsSync } from "node:fs";
+import { IMAGES } from "../../web/files.js";
 
-const images = ["kernel.wasm", "base.cpio", "system.img", "vendor.img"];
-const haveImages = images.every((f) => existsSync(new URL(`../../run/${f}`, import.meta.url)));
+const haveImages = IMAGES.every((f) => existsSync(new URL(`../../run/${f}`, import.meta.url)));
 
 function watchErrors(page) {
 	const errors = [];
@@ -93,7 +93,7 @@ test("a tall screen fits a narrow window", async ({ page }) => {
 });
 
 test("boots Android to boot_completed", async ({ page }) => {
-	test.skip(!haveImages, `needs ${images.join(", ")} in run/`);
+	test.skip(!haveImages, `needs ${IMAGES.join(", ")} in run/`);
 	test.setTimeout(600_000);
 	const errors = watchErrors(page);
 	await page.goto("/");
@@ -123,7 +123,7 @@ test("boots Android to boot_completed", async ({ page }) => {
 });
 
 test("boots Android at a chosen screen size", async ({ page }) => {
-	test.skip(!haveImages, `needs ${images.join(", ")} in run/`);
+	test.skip(!haveImages, `needs ${IMAGES.join(", ")} in run/`);
 	test.setTimeout(600_000);
 	const errors = watchErrors(page);
 	await page.goto("/?screen=411x914");

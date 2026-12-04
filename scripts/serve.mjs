@@ -10,10 +10,11 @@
 // wland package, and Alpine is distros/. COOP/COEP so the kernel can use
 // shared memory. Disk images are read with Range and must come back as 206.
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DISTRO_FILE, RUN_FILES } from "../web/files.js";
 import { attachWisp } from "./wisp-node.mjs";
 
 const repo = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -148,18 +149,11 @@ function send(req, res, file) {
 }
 
 function missing() {
-	const js = readFileSync(join(web, "android.js"), "utf8");
-	const distro = /const DISTRO = "\/distros\/([^"]+)"/.exec(js)?.[1];
-	const template = /template: "\.\/([^"]+)"/.exec(js)?.[1];
 	const want = [
-		["run/kernel.wasm", join(run, "kernel.wasm")],
-		["run/base.cpio", join(run, "base.cpio")],
-		["run/system.img", join(run, "system.img")],
-		["run/vendor.img", join(run, "vendor.img")],
-		[template ? `run/${template}` : "run/<data template>", template ? join(run, template) : ""],
-		[distro ? `distros/${distro}` : "distros/<alpine>", distro ? join(distros, distro) : ""],
+		...RUN_FILES.map((f) => [`run/${f}`, join(run, f)]),
+		[`distros/${DISTRO_FILE}`, join(distros, DISTRO_FILE)],
 	];
-	return want.filter(([, file]) => !file || !existsSync(file)).map(([label]) => label);
+	return want.filter(([, file]) => !existsSync(file)).map(([label]) => label);
 }
 
 const server = createServer((req, res) => {

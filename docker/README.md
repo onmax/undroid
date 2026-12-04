@@ -392,7 +392,7 @@ download. data.img is no longer served.
 node scripts/make-data-template.mjs data-preboot.img run/data-preboot-10.kwsparse.gz
 ```
 
-A new template needs a new `DATA.version` (and file name) in android.js.
+A new template needs a new `DATA.version` in `web/android.js` and a new file name in `web/files.js`.
 A visitor whose saved disk has a version in `DATA.earlier` keeps that disk
 as /data, and Android updates it on boot as after a system update, without
 what the new template adds. Other visitors start from the new template.

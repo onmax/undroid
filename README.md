@@ -18,7 +18,7 @@ pnpm run fetch-alpine
 pnpm run dev
 ```
 
-The page is at <http://127.0.0.1:8788/>. `fetch-alpine` downloads the Alpine image this version of unkernel publishes and puts it in `distros/` as `alpine.erofs`, the name `web/android.js` asks for. It stops with an error if that unkernel version publishes a file with another name.
+The page is at <http://127.0.0.1:8788/>. `fetch-alpine` downloads the Alpine image this version of unkernel publishes and puts it in `distros/` as `alpine.erofs`, the name `web/files.js` asks for. It stops with an error if that unkernel version publishes a file with another name.
 
 Booting Android also needs the kernel and the system images. Those are built, and they are not in this repo. `pnpm run dev` prints whichever of these are missing:
 

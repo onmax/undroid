@@ -18,6 +18,7 @@ import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, en
 import { wireInput } from "./input.js";
 import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady } from "./boot.js";
 import { syncWhenHidden, keepData } from "./storage.js";
+import { DATA_TEMPLATE, DISTRO_FILE, RUN_FILES, SCRIPTS } from "./files.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
 const q = new URLSearchParams(location.search);
@@ -104,9 +105,6 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !document.documentElement.cl
 addEventListener("error", (e) => log(`error: ${e.message}`));
 addEventListener("unhandledrejection", (e) => log(`error: ${e.reason?.stack || e.reason}`));
 
-// What the page runs (or what those source and read)
-const SCRIPTS = ["android-chroot.sh", "android-ns.sh", "android-init.sh", "android-kernel-config.gz",
-	"android-net.sh", "android-timeline.sh", "android-install.sh", "android-webview.sh", "install-webview.apk.gz"];
 // kwinput.touch=1: the tablet is a touchscreen (BTN_TOUCH, INPUT_PROP_DIRECT)
 const CMDLINE = "console=hvc0 rdinit=/init kw.user=root printk.devkmsg=on log_buf_len=16M " +
 	"selinux_permissive kwinput.touch=1";
@@ -463,7 +461,7 @@ function attachWayland(vm, box, stage, kmsCanvas, onActive) {
  * disk of an `earlier` version stays the visitor's /data: Android updates it
  * on boot, as after a system update, but it misses what the new template adds.
  */
-const DATA = { name: "redroid16-data", version: "preboot-3", earlier: /** @type {string[]} */ ([]), template: "./data-redroid16-preboot-3.kwsparse.gz", size: 4 * 1024 ** 3 };
+const DATA = { name: "redroid16-data", version: "preboot-3", earlier: /** @type {string[]} */ ([]), template: `./${DATA_TEMPLATE}`, size: 4 * 1024 ** 3 };
 async function fetchBytes(url) {
 	const res = await fetch(url);
 	if (!res.ok) throw new Error(`/data template: ${url}: HTTP ${res.status}`);
@@ -522,7 +520,7 @@ async function dataDisk(hosted) {
  * images are whole files (a local `pnpm run dev`) they are read directly.
  */
 /** Alpine, the userland that starts Android's init. The site serves it as pieces. */
-const DISTRO = "/distros/alpine.erofs";
+const DISTRO = `/distros/${DISTRO_FILE}`;
 
 /**
  * A local server reads whole files from run/ and distros/. The hosted site
@@ -531,12 +529,8 @@ const DISTRO = "/distros/alpine.erofs";
  */
 async function missingLocalFiles() {
 	const files = [
-		["./kernel.wasm", "run/kernel.wasm"],
-		["./base.cpio", "run/base.cpio"],
-		["./system.img", "run/system.img"],
-		["./vendor.img", "run/vendor.img"],
-		[DATA.template, `run/${DATA.template.replace(/^\.\//, "")}`],
-		[DISTRO, `distros/${DISTRO.slice(DISTRO.lastIndexOf("/") + 1)}`],
+		...RUN_FILES.map((f) => [`./${f}`, `run/${f}`]),
+		[DISTRO, `distros/${DISTRO_FILE}`],
 	];
 	const missing = [];
 	for (const [url, where] of files) {

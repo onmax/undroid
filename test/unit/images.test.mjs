@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
-import { assertReleaseAssets, fetchImages, siteInputs } from "../../scripts/images.mjs";
+import { assertReleaseAssets, fetchImages } from "../../scripts/images.mjs";
 
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 const pin = (b) => ({ size: b.length, sha256: sha256(b) });
@@ -96,13 +96,6 @@ test("fetchImages refuses to replace a local file that differs from its pin", as
 		/system\.img.*differs/,
 	);
 	assert.deepEqual(readFileSync(join(dir, "system.img")), local);
-});
-
-test("siteInputs names the /data template the page asks for", () => {
-	const inputs = siteInputs(`const DATA = { name: "d", template: "./data-x-preboot-9.kwsparse.gz", size: 1 };`);
-	assert.equal(inputs.template, "data-x-preboot-9.kwsparse.gz");
-	assert.deepEqual(inputs.required, ["kernel.wasm", "base.cpio", "data-x-preboot-9.kwsparse.gz", "system.img", "vendor.img"]);
-	assert.deepEqual(inputs.optional, ["webview.apk"]);
 });
 
 test("fetchImages: two concurrent fetches of one image both succeed", async (t) => {

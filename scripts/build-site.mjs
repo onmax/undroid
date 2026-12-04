@@ -10,7 +10,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { siteInputs } from "./images.mjs";
+import { DATA_TEMPLATE, DISTRO_FILE, RUN_FILES, SCRIPTS } from "../web/files.js";
 import { writePieces } from "./pieces.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -35,6 +35,7 @@ const pageBin = [
 	"input.js",
 	"boot.js",
 	"storage.js",
+	"files.js",
 	"sw.js",
 	"favicon.svg",
 	"og.png",
@@ -43,11 +44,10 @@ const pageBin = [
 	"icon-512.png",
 	"fonts",
 ];
-const js = readFileSync(join(page, "android.js"), "utf8");
-const { template, required } = siteInputs(js);
-const distro = /const DISTRO = "\/distros\/([^"]+)"/.exec(js)[1];
-// The scripts the page copies into the guest (its SCRIPTS list)
-const scripts = /const SCRIPTS = \[([^\]]+)\]/.exec(js)[1].match(/"([^"]+)"/g).map((s) => s.slice(1, -1));
+const template = DATA_TEMPLATE;
+const required = RUN_FILES;
+const distro = DISTRO_FILE;
+const scripts = SCRIPTS;
 
 // Check OUT and every input before anything is removed, and build beside
 // OUT: a wrong OUT must not delete the images, a missing input must not
