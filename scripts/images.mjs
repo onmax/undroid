@@ -11,20 +11,15 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { constants, createZstdCompress, createZstdDecompress } from "node:zlib";
+import { RUN_FILES } from "../web/files.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MANIFEST = join(root, "images.json");
 const RUN = join(root, "run");
 const GITHUB_MAX_ASSET = 2 * 1024 ** 3;
 
-export function siteInputs(androidJs) {
-	const template = /template: "\.\/([^"]+)"/.exec(androidJs)[1];
-	return {
-		template,
-		required: ["kernel.wasm", "base.cpio", template, "system.img", "vendor.img"],
-		optional: ["webview.apk"],
-	};
-}
+// Published when run/ has it; the site builds without it
+const OPTIONAL = ["webview.apk"];
 
 const hashing = (hash) => new Transform({
 	transform(chunk, _encoding, done) {
@@ -77,10 +72,9 @@ export function assertReleaseAssets(tag, names, assetNames) {
 const gh = (args) => execFileSync("gh", args, { cwd: root, encoding: "utf8" }).trim();
 
 async function publish() {
-	const { required, optional } = siteInputs(readFileSync(join(root, "web/android.js"), "utf8"));
-	const missing = required.filter((name) => !existsSync(join(RUN, name)));
+	const missing = RUN_FILES.filter((name) => !existsSync(join(RUN, name)));
 	if (missing.length) throw new Error(`run/ lacks ${missing.join(", ")}`);
-	const names = [...required, ...optional.filter((name) => existsSync(join(RUN, name)))];
+	const names = [...RUN_FILES, ...OPTIONAL.filter((name) => existsSync(join(RUN, name)))];
 
 	const files = {};
 	for (const name of names) {

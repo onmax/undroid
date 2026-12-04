@@ -5,11 +5,10 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { siteInputs } from "../../scripts/images.mjs";
+import { DISTRO_FILE, RUN_FILES } from "../../web/files.js";
 
 const root = resolve(import.meta.dirname, "../..");
-const js = readFileSync(join(root, "web/android.js"), "utf8");
-const distro = /const DISTRO = "\/distros\/([^"]+)"/.exec(js)[1];
+const distro = DISTRO_FILE;
 
 // A few MiB of stand-in images: the build only cuts them into pieces
 function fixture(t) {
@@ -20,7 +19,7 @@ function fixture(t) {
 	mkdirSync(distros);
 	// MIB - 1 MiB of text, then an all-zero piece
 	const image = (mib, fill) => Buffer.concat([Buffer.from(fill.repeat((mib - 1) << 19)), Buffer.alloc(1 << 20)]);
-	for (const name of siteInputs(js).required) writeFileSync(join(web, name), `${name} bytes`);
+	for (const name of RUN_FILES) writeFileSync(join(web, name), `${name} bytes`);
 	writeFileSync(join(web, "system.img"), image(3, "sy"));
 	writeFileSync(join(web, "vendor.img"), image(2, "ve"));
 	writeFileSync(join(distros, distro), image(2, "al"));
