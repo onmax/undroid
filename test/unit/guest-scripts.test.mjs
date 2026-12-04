@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -148,3 +148,10 @@ for (const [name, text] of [["no adbd service", USB_RC.replace(/^service adbd/m,
 		assert.equal(stubAdbd(text).status, 1);
 	});
 }
+
+// Outside the guest there is no /android: the script must stop at its first check
+test("android-init.sh ends with one line for the page when Android's init is missing", existsSync("/android") ? { skip: "this machine has /android" } : opts, () => {
+	const r = spawnSync("busybox", ["ash", docker("android-init.sh"), "1"], { encoding: "utf8", env: { PATH: process.env.PATH } });
+	assert.equal(r.status, 1);
+	assert.equal(lines(r.stdout).at(-1), "android-init.sh: no Android init at /android/system/bin/init (is system.img attached?)");
+});

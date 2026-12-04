@@ -15,9 +15,12 @@ stub_adbd() {
 		END { exit n != 1 }' "$1"
 }
 [ -z "${ANDROID_INIT_SOURCE_ONLY:-}" ] || return 0
+# The last line of a failed run: the page shows it.
+fail() { echo "android-init.sh: $1"; exit 1; }
 WAIT=${1:-60}
 A=/android
-/mnt/host/android-chroot.sh none >/dev/null 2>&1
+/mnt/host/android-chroot.sh none 2>&1
+[ -x $A/system/bin/init ] || fail "no Android init at $A/system/bin/init (is system.img attached?)"
 # With the real apexd, /apex starts empty (init mounts its tmpfs there).
 [ "${FAKE_APEXD:-0}" = 1 ] || { umount $A/apex 2>/dev/null; umount $A/apex 2>/dev/null; }
 
@@ -233,7 +236,7 @@ EOF
 fi
 # adbd stays off on purpose: the build is userdebug (ro.debuggable=1), so adb on the guest's network would be open to any app.
 USB=$A/system/etc/init/hw/init.usb.rc
-stub_adbd $USB > /tmp/init.usb.rc || { echo "android-init.sh: ${USB#$A} does not define service adbd exactly once"; exit 1; }
+stub_adbd $USB > /tmp/init.usb.rc || fail "${USB#$A} does not define service adbd exactly once"
 mount --bind /tmp/init.usb.rc $USB
 dmesg -c >/dev/null
 # keep kernel messages off the console (read with dmesg below); KMSG=1:
@@ -336,3 +339,4 @@ if [ -f /mnt/host/hello.dex ]; then
 		echo "rc=$? jit=$jit $(( ($(date +%s%N) - s) / 1000000 )) ms"
 	done
 fi
+kill -0 $INIT 2>/dev/null || { wait $INIT; fail "Android's init exited (status $?)"; }
