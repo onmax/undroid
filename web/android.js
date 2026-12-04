@@ -15,6 +15,7 @@
 // wayland=0, data=idb and nettest= (tests), and autotap= and installapk=
 // (tests, on a local dev server started with UNDROID_TEST_HOOKS=1).
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
+import { wireInput } from "./input.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
 const q = new URLSearchParams(location.search);
@@ -107,61 +108,6 @@ const SCRIPTS = ["android-chroot.sh", "android-ns.sh", "android-init.sh", "andro
 // kwinput.touch=1: the tablet is a touchscreen (BTN_TOUCH, INPUT_PROP_DIRECT)
 const CMDLINE = "console=hvc0 rdinit=/init kw.user=root printk.devkmsg=on log_buf_len=16M " +
 	"selinux_permissive kwinput.touch=1";
-
-// Esc is Android's Back key (Generic.kl: 158); Android draws its own
-// navigation bar
-const KEY_BACK = 158;
-
-/** Pointer on the canvas -> the touchscreen; keys -> the keyboard. */
-function wireInput(vm, canvas) {
-	const ev = () => vm.evdev;
-	const at = (e) => {
-		const r = canvas.getBoundingClientRect();
-		return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
-	};
-	let down = false;
-	canvas.addEventListener("pointerdown", (e) => {
-		canvas.setPointerCapture(e.pointerId);
-		down = true;
-		ev()?.moveTo(...at(e));
-		ev()?.tabletButton(BTN_LEFT, true);
-		e.preventDefault();
-	});
-	canvas.addEventListener("pointermove", (e) => {
-		if (down) ev()?.moveTo(...at(e));
-	});
-	const up = (e) => {
-		if (!down) return;
-		down = false;
-		ev()?.moveTo(...at(e));
-		ev()?.tabletButton(BTN_LEFT, false);
-	};
-	canvas.addEventListener("pointerup", up);
-	canvas.addEventListener("pointercancel", up);
-	canvas.addEventListener("wheel", (e) => {
-		ev()?.tabletWheel(e.deltaY < 0 ? 1 : -1);
-		e.preventDefault();
-	}, { passive: false });
-	const keys = { Escape: KEY_BACK };
-	const devtoolsKeys = ["KeyI", "KeyJ", "KeyC", "KeyK"];
-	const browserShortcut = (e) => e.metaKey || e.code === "F12" || (e.ctrlKey && e.shiftKey && devtoolsKeys.includes(e.code));
-	const held = new Set();
-	for (const [type, isDown] of /** @type {const} */ ([["keydown", true], ["keyup", false]])) {
-		addEventListener(type, (e) => {
-			const code = keys[e.code] ?? domCodeToLinux(e.code);
-			if (code === undefined) return;
-			if (isDown ? browserShortcut(e) : !held.has(code)) return;
-			if (isDown) held.add(code);
-			else held.delete(code);
-			ev()?.key(code, isDown);
-			e.preventDefault();
-		});
-	}
-	addEventListener("blur", () => {
-		for (const code of held) ev()?.key(code, false);
-		held.clear();
-	});
-}
 
 /**
  * APK install: drop .apk files on the page (or pick them with the button).
@@ -778,7 +724,7 @@ async function main() {
 	let wl = { active: false, commits: 0, gpuCommits: 0, gpuImages: 0, shmReads: 0, activeWin: null };
 	const st = paint(vm, canvas, () => wl.active);
 	if (useWayland) wl = attachWayland(vm, box, stage, canvas, (active) => { if (!active) st.kick(); });
-	wireInput(vm, box);
+	wireInput(vm, box, { win: window, domCodeToLinux, BTN_LEFT });
 	void autotaps(vm);
 	// The app flushes the guest's disks on quit and when hidden (KW.sync()).
 	window.KW = { started: true, sync: (opts) => vm.sync(opts), stats: () => vm.stats(), wayland: () => ({ ...wl, activeWin: !!wl.activeWin }) };
