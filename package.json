@@ -20,7 +20,7 @@
     "deploy": "wrangler deploy",
     "lint": "eslint . && node scripts/lint-sh.mjs",
     "typecheck": "wrangler types .build/worker-configuration.d.ts > /dev/null && tsc -p tsconfig.json && tsc -p test/e2e/tsconfig.json && tsc -p web/tsconfig.json && tsc -p web/tsconfig.sw.json && tsc -p cloudflare/tsconfig.json",
-    "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning --test \"test/unit/*.test.mjs\"",
+    "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning --test --test-timeout=60000 \"test/unit/*.test.mjs\"",
     "test:e2e": "playwright test"
   },
   "dependencies": {
