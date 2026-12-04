@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { kernelAndData, fetchScripts, copyScripts, runInit } from "../../web/boot.js";
+import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady } from "../../web/boot.js";
 
 // The guest extracts with Alpine's busybox tar
 const busybox = spawnSync("busybox", ["true"]).error ? undefined : "busybox";
@@ -121,4 +121,25 @@ test("index.html preloads the SDK's modules", () => {
 	const imports = [...readFileSync(new URL("web.mjs", sdk), "utf8").matchAll(/^import .* from "\.\/([^"]+)";?$/gm)].map((m) => `./sdk/${m[1]}`);
 	assert.ok(imports.length > 0);
 	for (const want of ["./sdk/web.mjs", ...imports]) assert.ok(preloaded.includes(want), `${want} is not preloaded`);
+});
+
+test("an app dropped before Android is ready says so at once, then waits", async () => {
+	const { promise, resolve } = Promise.withResolvers();
+	const ready = /** @type {Promise<void> & { done?: boolean }} */ (promise);
+	let said = 0, waited = false;
+	const wait = untilReady(ready, () => said++).then(() => { waited = true; });
+	assert.equal(said, 1, "the message is shown before any timer runs");
+	await new Promise((r) => setTimeout(r, 10));
+	assert.equal(waited, false);
+	ready.done = true;
+	resolve(undefined);
+	await wait;
+	assert.equal(said, 1);
+});
+
+test("an app dropped once Android is ready goes ahead without a message", async () => {
+	const ready = Object.assign(Promise.resolve(), { done: true });
+	let said = 0;
+	await untilReady(ready, () => said++);
+	assert.equal(said, 0);
 });
