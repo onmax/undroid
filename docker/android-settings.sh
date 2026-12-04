@@ -1,7 +1,6 @@
 #!/bin/sh
 # Guest: why SettingsProvider cannot open its database.
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 echo "=== /data mount:"; grep " /android/data \| /data " /proc/mounts | head -3
 echo "=== /data/user_de/0:"; $CH /system/bin/ls -laZ /data/user_de/0 2>&1 | head -8
 $CH /system/bin/ls -laZ /data/user_de/0/com.android.providers.settings /data/user_de/0/com.android.providers.settings/databases 2>&1 | head -12

@@ -1,7 +1,6 @@
 #!/bin/sh
 # Guest: everything the first system_server logged, and how it died.
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 timeout 30 $CH /system/bin/logcat -d -b all -v time 2>/dev/null | grep -v ld.config > /tmp/all.log
 SS=$(sed -n 's/.*System server process \([0-9]*\) has been created.*/\1/p' /tmp/all.log | head -1)
 echo "=== system_server pid $SS"

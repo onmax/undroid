@@ -1,6 +1,5 @@
 #!/bin/sh
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 echo "=== installd state: $($CH /system/bin/getprop init.svc.installd)"
 echo "=== init on installd:"; dmesg | grep -iE "installd" | sed 's/^\[[ 0-9.]*\] //' | awk '!seen[$0]++' | head -10
 timeout 30 $CH /system/bin/logcat -d -b all -v time 2>/dev/null | grep -v ld.config > /tmp/all.log

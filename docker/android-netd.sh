@@ -1,6 +1,5 @@
 #!/bin/sh
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 timeout 30 $CH /system/bin/logcat -d -v time 2>/dev/null > /tmp/all.log
 NP=$(grep -m1 -oE "[EIWDF]/Netd *\( *[0-9]+\)" /tmp/all.log | grep -oE "[0-9]+")
 echo "=== first netd pid $NP"
