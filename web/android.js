@@ -8,15 +8,15 @@
 // canvas.
 //
 // Query: cpus= (2 or 4, default 4), mem= (MiB, 1024 or 2048, default 2048),
-// wait= (seconds android-init.sh waits, 1800), idle=1 (draw the page, do not
-// boot), net=0 (no relay; default on), screen= (360x640, 360x800 or 411x914
-// in dp, default 360x640, or any portrait WxH@DPI in pixels), px=exact (a
-// preset's real pixels and density; default scaled, 540 px wide),
-// wayland=0, data=idb and nettest= (tests), and autotap= and installapk=
-// (tests, on a local dev server started with UNDROID_TEST_HOOKS=1).
+// idle=1 (draw the page, do not boot), net=0 (no relay; default on),
+// screen= (360x640, 360x800 or 411x914 in dp, default 360x640, or any
+// portrait WxH@DPI in pixels), px=exact (a preset's real pixels and
+// density; default scaled, 540 px wide), wayland=0, data=idb and nettest=
+// (tests), and autotap= and installapk= (tests, on a local dev server
+// started with UNDROID_TEST_HOOKS=1).
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
-import { fetchScripts, copyScripts, startInit } from "./boot.js";
+import { fetchScripts, copyScripts, runInit } from "./boot.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
 const q = new URLSearchParams(location.search);
@@ -776,8 +776,9 @@ async function main() {
 		"$P | grep -E '^\\[(sys\\.boot_completed|init\\.svc\\.(zygote|system_server|surfaceflinger|bootanim))\\]:'";
 	const screenProbeCmd = "IPID=$(ps -o pid,args | awk '$2 == \"/system/bin/init\" && $3 == \"second_stage\" {print $1; exit}'); " +
 		"W=\"timeout 8 nsenter -t $IPID -m -p -u -r -w /system/bin/cmd window\"; $W size; $W density";
+	let initEnded = false;
 	const watchBoot = async () => {
-		if (androidReady.done) return;
+		if (androidReady.done || initEnded) return;
 		let text;
 		try {
 			const r = await exec(probeCmd, { timeout: 20_000 });
@@ -820,9 +821,11 @@ async function main() {
 		if (!androidReady.done) setTimeout(watchBoot, noinit ? 2_000 : text.trim() ? 0 : 10_000);
 	};
 	setTimeout(watchBoot, 8_000);
-	const wait = Number(q.get("wait") || 1800);
-	startInit(exec, { wayland: useWayland, dpi: screenSize.dpi, wait })
-		.then((r) => log(`android-init.sh ended: exit ${r.exitCode}`)).catch((e) => log(`init: ${e}`));
+	runInit(exec, { wayland: useWayland, dpi: screenSize.dpi }).catch((e) => `android-init.sh could not run: ${e?.message || e}`).then((why) => {
+		initEnded = true;
+		log(why);
+		ui.error(androidReady.done ? "Android stopped" : "Android could not start", why);
+	});
 	vm.gl?.ready?.then((r) => log(`GL renderer: ${r}`)).catch((e) => log(`GL: ${e}`));
 }
 
