@@ -1,12 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Guest side (Alpine, root): start Android's own init in the root
-# android-chroot.sh assembles, on the vendor.img attached as /dev/wdc (else a
-# minimal /vendor), as PID 1 of its own PID, mount and UTS namespaces. Run by
-# hand, it then waits and reports how far the boot got: init's log, the
-# processes, properties, binder services, crashes. With REPORT=0 (the page)
-# it prints nothing more until init exits. When init is missing or has
-# exited, it exits 1 and its last line is "android-init.sh: <why>".
+# android-chroot.sh assembles, on the vendor.img attached as /dev/wdc, as
+# PID 1 of its own PID, mount and UTS namespaces. Run by hand, it then waits
+# and reports how far the boot got: init's log, the processes, properties,
+# binder services, crashes. With REPORT=0 (the page) it prints nothing more
+# until init exits. When init is missing or has exited, it exits 1 and its
+# last line is "android-init.sh: <why>".
 #   [REPORT=0] android-init.sh [seconds]   (seconds before the report, default 60)
 
 # init.usb.rc ($1) with adbd's service replaced by one that does nothing,
@@ -33,45 +33,10 @@ WAIT=${1:-60}
 A=/android
 /mnt/host/android-chroot.sh none 2>&1
 [ -x $A/system/bin/init ] || fail "no Android init at $A/system/bin/init (is system.img attached?)"
-# With the real apexd, /apex starts empty (init mounts its tmpfs there).
-[ "${FAKE_APEXD:-0}" = 1 ] || { umount $A/apex 2>/dev/null; umount $A/apex 2>/dev/null; }
-
-# GSIs boot on a device's vendor partition: vendor.img (android-vendor.sh,
-# from the AOSP emulator image) when attached as /dev/wdc, else the least
-# that init and the property service read.
+# redroid's vendor partition: vendor.img, attached as /dev/wdc.
 if ! mountpoint -q $A/vendor && blkid /dev/wdc 2>/dev/null | grep -q 'LABEL="vendor"'; then
 	mount -o ro /dev/wdc $A/vendor
 	echo "vendor: $(sed -n 's/^ro.vendor.build.fingerprint=//p' $A/vendor/build.prop)"
-fi
-if ! mountpoint -q $A/vendor; then
-	mount -t tmpfs -o mode=755 tmpfs $A/vendor
-	mkdir -p $A/vendor/etc/init $A/vendor/etc/selinux $A/vendor/lib64 $A/vendor/bin
-	cat > $A/vendor/build.prop <<-EOF
-	ro.vndk.version=33
-	ro.board.api_level=33
-	ro.product.vendor.device=unkernel
-	ro.product.vendor.model=unkernel
-	ro.product.vendor.name=unkernel
-	ro.product.vendor.brand=unkernel
-	ro.product.vendor.manufacturer=unkernel
-	ro.vendor.build.version.sdk=33
-	# kwemu runs AArch64 only: a 64-bit-only device (no 32-bit zygote, no
-	# compat mmap entropy for init to set). init imports init.\${ro.zygote}.rc
-	# and Waydroid ships init.zygote64_32.rc, not init.zygote64.rc.
-	ro.vendor.product.cpu.abilist=arm64-v8a
-	ro.vendor.product.cpu.abilist32=
-	ro.vendor.product.cpu.abilist64=arm64-v8a
-	ro.zygote=zygote64_32
-	ro.apex.updatable=false
-	EOF
-	# Vendor's half of the SELinux policy, which init's selinux_setup
-	# compiles with the platform's (secilc): no vendor types or rules. The
-	# platform's mapping/33.0.cil already declares the versioned attributes.
-	V=$A/vendor/etc/selinux
-	echo 33.0 > $V/plat_sepolicy_vers.txt
-	for f in plat_pub_versioned.cil vendor_sepolicy.cil vendor_file_contexts vendor_property_contexts \
-		vendor_seapp_contexts vendor_service_contexts vendor_hwservice_contexts; do : > $V/$f; done
-	echo '<?xml version="1.0" encoding="utf-8"?><policy></policy>' > $V/vendor_mac_permissions.xml
 fi
 if [ -f $A/vendor/etc/init/redroid.common.rc ]; then
 	mountpoint -q $A/etc || mount --bind $A/system/etc $A/etc
@@ -151,74 +116,9 @@ if [ -f $A/vendor/etc/init/redroid.common.rc ]; then
 	: "${INIT_STAGE:=second_stage androidboot.hardware=redroid androidboot.use_memfd=1 androidboot.redroid_gpu_mode=${REDROID_GPU_MODE:-guest} androidboot.redroid_width=${REDROID_WIDTH:-540} androidboot.redroid_height=${REDROID_HEIGHT:-960} androidboot.redroid_dpi=${REDROID_DPI:-240} $NET $STREAM}"
 	echo "redroid: init $INIT_STAGE"
 fi
-# apexd mounts each APEX on a loop + device-mapper device, and init mounts a
-# tmpfs on /apex first. Stand in for apexd: mount the pre-assembled apex.img
-# (/dev/wdc) on /apex in whichever mount namespace it runs in, and report the
-# state init waits for.
-if [ "${FAKE_APEXD:-0}" = 1 ] && ! grep -q " $A/system/bin/apexd " /proc/mounts; then
-	cat > /tmp/apexd <<-EOF
-	#!/system/bin/sh
-	echo "fake apexd \$*" > /dev/kmsg
-	if [ ! -e /apex/com.android.runtime ]; then
-		[ -b /dev/block/apeximg ] || mknod /dev/block/apeximg b $(tr : ' ' < /sys/class/block/wdc/dev)
-		mount -t ext4 -o ro,nodev,nosuid /dev/block/apeximg /apex > /dev/kmsg 2>&1
-	fi
-	case "\$1" in
-	--bootstrap|--otachroot-bootstrap|--unmount-all|--snapshotde|--vm) exit 0 ;;
-	esac
-	setprop apexd.status starting
-	setprop apexd.status activated
-	setprop apexd.status ready
-	exit 0
-	EOF
-	chmod 755 /tmp/apexd
-	mount --bind /tmp/apexd $A/system/bin/apexd
-fi
 # Bring-up: SELinux stays permissive through the kernel's selinux_permissive
 # boot parameter (a user build's init sets enforcing; the write is ignored).
 for d in metadata cache mnt; do mountpoint -q $A/$d || mount -t tmpfs tmpfs $A/$d; done
-# kwemu runs AArch64 only. Waydroid's system has no init.zygote64.rc, only
-# init.zygote64_32.rc (ro.zygote=zygote64_32): keep its primary, 64-bit
-# zygote and drop the 32-bit secondary (init.rc's `start zygote_secondary`
-# then names no service, which init only logs).
-Z=$A/system/etc/init/hw/init.zygote64_32.rc
-if [ -f $Z ] && ! grep -q "^# unkernel" $Z; then
-	{ echo "# unkernel: the 64-bit zygote only"; sed '/^service zygote_secondary/,$d' $Z; } > /tmp/init.zygote64_32.rc
-	mount --bind /tmp/init.zygote64_32.rc $Z
-fi
-# init imports /system/etc/init/hw/init.${ro.zygote}.rc. The 32-bit strip set
-# ro.zygote=zygote64, and Waydroid has no init.zygote64.rc, so the zygote
-# service was never defined (surfaceflinger still starts). Point the property
-# back at the rc above. ro.* is fixed by the first definition, which is this
-# build.prop.
-i=0
-[ -f $A/system/etc/init/hw/init.zygote64.rc ] ||
-for prop in $A/vendor/build.prop $A/system/build.prop $A/build.prop; do
-	[ -f "$prop" ] || continue
-	grep -q '^ro\.zygote=zygote64$' "$prop" || continue
-	i=$((i + 1))
-	sed 's/^ro\.zygote=zygote64$/ro.zygote=zygote64_32/' "$prop" > /tmp/zygote-prop.$i
-	mount --bind /tmp/zygote-prop.$i "$prop"
-	echo "ro.zygote: zygote64_32 (${prop#$A})"
-done
-# ... and no 32-bit BoringSSL self-tests (their failure reboots the device)
-R=$A/system/etc/init/hw/init.rc
-if grep -q "exec_start boringssl_self_test.*32" $R; then
-	sed '/exec_start boringssl_self_test.*32$/d' $R > /tmp/init.rc
-	mount --bind /tmp/init.rc $R
-fi
-# Waydroid's audio HAL services are 32-bit: the HAL runs in audioserver
-# instead (passthrough; waydroid-vendor.sh), and these do nothing: true, run
-# once, no restarts (each restart of theirs restarts audioserver).
-# init.waydroid.rc defines them (a vendor rc may not override a system one).
-W=$A/system/etc/init/init.waydroid.rc
-if [ -f $W ] && grep -q "^service vendor.audio-hal" $W; then
-	awk '/^service /{audio = ($2 ~ /^vendor\.audio-hal/)}
-		audio && /^service /{print "service " $2 " /system/bin/true"; print "    oneshot"; next}
-		audio && /^ *(onrestart|oneshot|interface)/{next}
-		{print}' $W > /tmp/init.waydroid.rc
-	mount --bind /tmp/init.waydroid.rc $W
-fi
 USB=$A/system/etc/init/hw/init.usb.rc
 stub_adbd $USB > /tmp/init.usb.rc || fail "${USB#$A} does not define service adbd exactly once"
 mount --bind /tmp/init.usb.rc $USB

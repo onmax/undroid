@@ -261,10 +261,11 @@ Waydroid's init.rc leaves to its host.
 
 kwemu runs AArch64 only and Waydroid's images are 64/32-bit:
 - build.prop sets the ABI lists to arm64-v8a explicitly and `ro.zygote=zygote64`;
-- android-init.sh binds a primary-only `init.zygote64_32.rc` (there is no
+- android-init.sh bound a primary-only `init.zygote64_32.rc` (there is no
   init.zygote64.rc), an init.rc without the 32-bit BoringSSL self-tests
   (their failure reboots), and an init.waydroid.rc whose 32-bit audio HAL
-  services run `true`;
+  services run `true` (in git history only; redroid 16 is 64-bit only and
+  needs none of them);
 - the vendor's 32-bit BoringSSL test is dropped, the 32-bit services
   (drmserver, mediaserver, CAS, OMX) are stopped at early-init;
 - audio: its HAL is loaded in audioserver (passthrough, `arch="32+64"`) from
