@@ -36,3 +36,8 @@ test("the page has no dead counters, unused box argument or innerHTML", () => {
 	assert.doesNotMatch(android, /st\.(gl|fb)\b|innerHTML|wireApkInstall\(exec, box/);
 	assert.equal(android.match(/gpuCommits: 0/g).length, 1);
 });
+
+test("the page keeps no `e?.message || e`, and no ?. on what the SDK always gives", () => {
+	assert.doesNotMatch(android, /\?\.message \|\|/);
+	assert.doesNotMatch(android, /\bs\?\.(jit|block)|\.ready\?\.then/);
+});

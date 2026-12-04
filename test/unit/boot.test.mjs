@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady, bootProbeCmd, SCREEN_PROBE_CMD } from "../../web/boot.js";
+import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady, bootProbeCmd, SCREEN_PROBE_CMD, errText } from "../../web/boot.js";
 
 // The guest extracts with Alpine's busybox tar
 const busybox = spawnSync("busybox", ["true"]).error ? undefined : "busybox";
@@ -171,4 +171,12 @@ test("the screen probe enters Android's namespaces through CH", (t) => {
 	assert.doesNotMatch(SCREEN_PROBE_CMD, /second_stage|nsenter/);
 	const r = probeIn(t, SCREEN_PROBE_CMD, { ipid: "7" });
 	assert.match(r.stdout, /ns 7 \/system\/bin\/cmd window/);
+});
+
+test("errText gives an Error's message and anything else as text", () => {
+	assert.equal(errText(new Error("no disk")), "no disk");
+	assert.equal(errText(new TypeError("")), "");
+	assert.equal(errText("plain"), "plain");
+	assert.equal(errText({ code: 5 }), "[object Object]");
+	assert.equal(errText(undefined), "undefined");
 });

@@ -124,3 +124,6 @@ export function bootProbeCmd(seconds) {
 
 /** The shell command that asks Android's window manager for its size and density. */
 export const SCREEN_PROBE_CMD = ". /mnt/host/android-ns.sh; W=\"timeout 8 $CH /system/bin/cmd window\"; $W size; $W density";
+
+/** An error's message for the log; what was thrown when it is not an Error. */
+export const errText = (/** @type {unknown} */ e) => (e instanceof Error ? e.message : String(e));

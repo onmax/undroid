@@ -16,7 +16,7 @@
 // started with UNDROID_TEST_HOOKS=1).
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
-import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady, bootProbeCmd, SCREEN_PROBE_CMD } from "./boot.js";
+import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady, bootProbeCmd, SCREEN_PROBE_CMD, errText } from "./boot.js";
 import { syncWhenHidden, keepData } from "./storage.js";
 import { DATA_TEMPLATE, DISTRO_FILE, RUN_FILES, SCRIPTS } from "./files.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, SCREEN_PRESETS, PX_DEFAULT } from "./screen.js";
@@ -156,7 +156,7 @@ function wireApkInstall(exec, ready) {
 				: out || `exit ${r.exitCode}`;
 			say(`${file.name}: not installed: ${why}`);
 		} catch (e) {
-			say(`${file.name}: ${e?.message || e}`);
+			say(`${file.name}: ${errText(e)}`);
 		}
 	};
 	const enqueue = (files) => {
@@ -229,6 +229,7 @@ async function downloadWebviewApk(onProgress) {
 function wireOnDemandWebView(exec, ready, apk) {
 	let busy = false, timer = 0;
 	const status = async () => {
+		// no answer reads as "not ready": the next tick asks again
 		const r = await exec("/mnt/host/android-webview.sh status").catch(() => null);
 		return r?.exitCode === 0 ? String(r.stdout || "").trim().split("\n").pop() : "";
 	};
@@ -237,23 +238,24 @@ function wireOnDemandWebView(exec, ready, apk) {
 		const st = await status();
 		if (st === "ready") {
 			clearInterval(timer);
-			await exec("/mnt/host/android-webview.sh enable").catch(() => {});
+			await exec("/mnt/host/android-webview.sh enable");
 			return;
 		}
 		if (st !== "request") return;
 		busy = true;
 		try {
+			// only takes the user to the home screen while the download runs
 			await exec("/mnt/host/android-webview.sh home").catch(() => {});
 			apk.say("Downloading WebView…", true);
 			const file = await downloadWebviewApk((n, d) => {
 				apk.say(`Downloading WebView: ${Math.min(100, Math.round((n / d) * 100))}% of ${(d / 1048576).toFixed(0)} MB`, true);
 			});
 			await apk.install(file, { webview: true });
-			const after = await exec("/mnt/host/android-webview.sh enable").catch(() => null);
-			log(`webview: ${String(after?.stdout || "").trim().slice(0, 400)}`);
+			const after = await exec("/mnt/host/android-webview.sh enable");
+			log(`webview: ${after.stdout.trim().slice(0, 400)}`);
 			apk.say("WebView is installed");
 		} catch (e) {
-			apk.say(`WebView: ${e?.message || e}`);
+			apk.say(`WebView: ${errText(e)}`);
 		} finally {
 			busy = false;
 		}
@@ -266,8 +268,8 @@ function wireOnDemandWebView(exec, ready, apk) {
 		let tries = 0;
 		const place = async () => {
 			tries++;
-			const r = await exec("/mnt/host/android-webview.sh pin").catch((e) => ({ stdout: "", stderr: String(e?.message || e) }));
-			const out = String(r?.stdout || r?.stderr || "").trim();
+			const r = await exec("/mnt/host/android-webview.sh pin").catch((e) => ({ stdout: "", stderr: errText(e) }));
+			const out = (r.stdout || r.stderr).trim();
 			log(`webview pin: ${out || "no reply"}`);
 			if (out.startsWith("wait") && tries < 12) setTimeout(place, 5000);
 		};
@@ -345,12 +347,12 @@ function attachWayland(vm, box, stage, kmsCanvas, onActive) {
 		close: (f) => { void f.close(); },
 		view: (f, off, len) => {
 			if (!f.inPlace) return null;
-			try { st.shmReads++; return f.views(off, len); } catch { return null; }
+			try { st.shmReads++; return f.views(off, len); } catch { return null; } // null: wland reads it with read() instead
 		},
 		readv: (f, reads) => {
 			st.shmReads++;
 			if (f.inPlace) {
-				try { for (const r of reads) f.readSync(r.offset, r.dst.length, r.dst); return; } catch {}
+				try { for (const r of reads) f.readSync(r.offset, r.dst.length, r.dst); return; } catch {} // falls through to the async read below
 			}
 			return Promise.all(reads.map(async (r) => { r.dst.set(await f.read(r.offset, r.dst.length)); })).then(() => {});
 		},
@@ -444,7 +446,7 @@ function attachWayland(vm, box, stage, kmsCanvas, onActive) {
 			const c = await listener.accept();
 			if (!c) return;
 			if (idle) { const r = idle; idle = null; r(c); }
-			else if (!started && !loading) start(c).catch((e) => log(`wayland: load failed: ${e?.message || e}`));
+			else if (!started && !loading) start(c).catch((e) => log(`wayland: load failed: ${errText(e)}`));
 			else c.reset();
 		}
 	})();
@@ -486,7 +488,7 @@ async function fetchTemplate(hosted) {
 
 async function dataDisk(hosted) {
 	// data=idb (tests): IndexedDB even where OPFS works
-	const backend = q.get("data") !== "idb" && (await opfsAvailable().catch(() => false)) ? "opfs" : "idb";
+	const backend = q.get("data") !== "idb" && (await opfsAvailable().catch(() => false)) /* a probe that throws: no OPFS */ ? "opfs" : "idb";
 	/** @param {string} version */
 	const at = (version) => /** @type {const} */ ({ name: DATA.name, version, backend });
 	let where = at(DATA.version);
@@ -534,6 +536,7 @@ async function missingLocalFiles() {
 	];
 	const missing = [];
 	for (const [url, where] of files) {
+		// a network error is a missing file too
 		const ok = await fetch(url, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
 		if (!ok) missing.push(where);
 	}
@@ -541,6 +544,7 @@ async function missingLocalFiles() {
 }
 
 async function imageUrls() {
+	// no manifest, or no network: the images are whole files (a local server)
 	const hosted = await fetch("./img/system.json", { cache: "no-cache" }).then((r) => r.ok).catch(() => false);
 	if (!hosted) return { system: "./system.img", vendor: "./vendor.img", distro: DISTRO, hosted: false };
 	if (!("serviceWorker" in navigator))
@@ -728,16 +732,15 @@ async function main() {
 	androidReady.then(() => keepData(navigator.storage)).then((kept) => {
 		log(`storage: ${kept}`);
 		ui.chip("chip-store", `${document.getElementById("chip-store").textContent} · ${kept}`, true);
-	}, (e) => log(`storage: ${e?.message || e}`));
+	}, (e) => log(`storage: ${errText(e)}`));
 	window.KW = { started: true, sync: (opts) => vm.sync(opts), stats: () => vm.stats(), wayland: () => ({ ...wl, activeWin: !!wl.activeWin }) };
 
 	// Format concise JIT and block I/O telemetry from vm.stats().
 	const fmtStats = () => {
-		const s = vm.stats();
-		const j = s?.jit, b = s?.block;
+		const { jit: j, block: b } = vm.stats();
 		const mb = (n) => ((n || 0) / 1048576).toFixed(1);
-		const jit = j ? `compiled=${j.compiled} live=${j.live} ret=${j.retained}/${j.maxRetained} nudge=${j.gcNudges} ref=${j.refused} ms=${Math.round(j.compileMs || 0)}` : "none";
-		const blk = b ? `r=${b.reads}(${mb(b.bytesRead)}M) w=${b.writes}(${mb(b.bytesWritten)}M) f=${b.flushes}` : "none";
+		const jit = `compiled=${j.compiled} live=${j.live} ret=${j.retained}/${j.maxRetained} nudge=${j.gcNudges} ref=${j.refused} ms=${Math.round(j.compileMs || 0)}`;
+		const blk = `r=${b.reads}(${mb(b.bytesRead)}M) w=${b.writes}(${mb(b.bytesWritten)}M) f=${b.flushes}`;
 		const wls = useWayland ? ` wl={act=${wl.active ? 1 : 0} c=${wl.commits} gpu=${wl.gpuImages}/${wl.gpuCommits} shm=${wl.shmReads}}` : "";
 		return `jit={${jit}} blk={${blk}}${wls}`;
 	};
@@ -775,9 +778,9 @@ async function main() {
 		let text;
 		try {
 			const r = await exec(bootProbeCmd(PROBE_SECONDS), { timeout: 20_000 });
-			text = String(r?.stdout || "");
+			text = r.stdout;
 		} catch (e) {
-			log(`boot: probe failed (${e?.message || e}); ${fmtStats()}`);
+			log(`boot: probe failed (${errText(e)}); ${fmtStats()}`);
 			if (!androidReady.done) setTimeout(watchBoot, 10_000);
 			return;
 		}
@@ -792,7 +795,7 @@ async function main() {
 			markReady();
 			exec(SCREEN_PROBE_CMD, { timeout: 20_000 })
 				.then((r) => log(`screen: ${describeScreenProbe(r)}`))
-				.catch((e) => log(`screen: probe failed (${e?.message || e})`));
+				.catch((e) => log(`screen: probe failed (${errText(e)})`));
 			// nettest=1 (tests): Android's network report into the page's log
 			if (q.get("nettest")) setTimeout(() => exec("NET_LOG=6 /mnt/host/android-net.sh")
 				.then((r) => log(`nettest:\n${r.stdout}${r.stderr}`)), Number(q.get("nettest")) * 1000 || 20_000);
@@ -814,17 +817,17 @@ async function main() {
 		if (!androidReady.done) setTimeout(watchBoot, noinit ? 2_000 : text.trim() ? 0 : 10_000);
 	};
 	setTimeout(watchBoot, 8_000);
-	runInit(exec, { wayland: useWayland, dpi: screenSize.dpi }).catch((e) => `android-init.sh could not run: ${e?.message || e}`).then((why) => {
+	runInit(exec, { wayland: useWayland, dpi: screenSize.dpi }).catch((e) => `android-init.sh could not run: ${errText(e)}`).then((why) => {
 		initEnded = true;
 		log(why);
 		ui.error(androidReady.done ? "Android stopped" : "Android could not start", why);
 	});
-	vm.gl?.ready?.then((r) => log(`GL renderer: ${r}`)).catch((e) => log(`GL: ${e}`));
+	vm.gl?.ready.then((r) => log(`GL renderer: ${r}`)).catch((e) => log(`GL: ${e}`));
 }
 
 // idle=1: draw the page and do not boot
 if (q.get("idle") === "1") log("idle: not booting");
 else main().catch((e) => {
 	log(`error: ${e?.stack || e}`);
-	ui.error("Android could not start", String(e?.message || e));
+	ui.error("Android could not start", errText(e));
 });
