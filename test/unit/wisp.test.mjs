@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { wispSession } from "../../cloudflare/wisp.js";
 
 const T_CONNECT = 1, T_DATA = 2, T_CLOSE = 4;
-const R_NORMAL = 0x02, R_UNREACHABLE = 0x42, R_THROTTLED = 0x49;
+const R_NORMAL = 0x02, R_UNREACHABLE = 0x42, R_TIMEOUT = 0x43, R_THROTTLED = 0x49;
 const tick = () => new Promise((r) => setImmediate(r));
 
 function packet(type, id, payload = []) {
@@ -111,6 +111,31 @@ test("lifecycle: the guest's CLOSE releases the socket and gets no CLOSE back", 
 	await tick();
 	assert.deepEqual(closes(3), []);
 	assert.equal(dials[0].socket.closed, 1);
+});
+
+test("lifecycle: a dial still pending after 10 s closes once as timed out", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const { dials, guest, closes } = session();
+	guest(connectPacket(5));
+	await tick();
+	t.mock.timers.tick(10_000);
+	await tick();
+	assert.deepEqual(closes(5), [[T_CLOSE, 5, 0, 0, 0, R_TIMEOUT]]);
+	assert.equal(dials[0].socket.closed, 1);
+});
+
+test("timers: no dial timer is left once the dial opens or fails", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+	const { dials, guest } = session();
+	guest(connectPacket(1));
+	guest(connectPacket(2));
+	await tick();
+	dials[0].open();
+	dials[1].fail(new Error("refused"));
+	await tick();
+	// runAll moves the mocked clock to the last timer it ran, so 0 means none was pending
+	t.mock.timers.runAll();
+	assert.equal(Date.now(), 0);
 });
 
 test("limits: dials 24 streams at once and throttles the 25th", async () => {

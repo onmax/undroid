@@ -120,13 +120,14 @@ export function wispSession(ws, connect) {
 		if (kind !== S_TCP) return send(packet(T_CLOSE, id, Uint8Array.of(R_INVALID)));
 		if (!host || port === 0 || BLOCKED_PORTS.has(port) || blockedHost(host)) return send(packet(T_CLOSE, id, Uint8Array.of(R_BLOCKED)));
 		if (streams.size >= MAX_STREAMS) return send(packet(T_CLOSE, id, Uint8Array.of(R_THROTTLED)));
-		let socket, writer, ready;
+		let socket, writer, ready, timer;
 		let written = 0, pending = 0;
 		const st = {
 			/** Ends the stream once: CLOSE with `reason` to the guest (none when the guest ended it), socket released. */
 			close(reason) {
 				if (streams.get(id) !== st) return;
 				streams.delete(id);
+				clearTimeout(timer);
 				if (reason !== undefined) send(packet(T_CLOSE, id, Uint8Array.of(reason)));
 				try { socket?.close(); } catch {}
 			},
@@ -150,10 +151,13 @@ export function wispSession(ws, connect) {
 			return st.close(R_UNREACHABLE);
 		}
 		writer = socket.writable.getWriter();
-		const timeout = new Promise((_, reject) => setTimeout(reject, CONNECT_TIMEOUT_MS, R_TIMEOUT));
+		const timeout = new Promise((_, reject) => { timer = setTimeout(reject, CONNECT_TIMEOUT_MS, R_TIMEOUT); });
 		// a failed dial closes the stream before any queued write runs
 		ready = Promise.race([socket.opened, timeout]).then(
-			() => { pipe().catch(() => st.close(R_NETWORK)); },
+			() => {
+				clearTimeout(timer);
+				pipe().catch(() => st.close(R_NETWORK));
+			},
 			(e) => st.close(e === R_TIMEOUT ? R_TIMEOUT : R_UNREACHABLE),
 		);
 		// socket -> page
