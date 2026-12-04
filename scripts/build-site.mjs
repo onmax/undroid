@@ -5,6 +5,8 @@
 // with manifests (read through the page's service worker, sw.js; Pages
 // files are at most 25 MiB). All-zero pieces are not stored.
 //   node scripts/build-site.mjs [OUT, default .build/site] [WEB, default run] [DISTROS, default distros]
+// The pieces are cached in PIECE_CACHE (default node_modules/.cache/undroid/pieces,
+// a directory Cloudflare Workers Builds restores between builds).
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +21,7 @@ const MAX_FILE = 25 * 1024 * 1024;
 const page = join(root, "web");
 const sdk = join(root, "node_modules/unkernel/dist");
 const wland = join(root, "node_modules/wland/dist");
+const cache = resolve(process.env.PIECE_CACHE || join(root, "node_modules/.cache/undroid/pieces"));
 const pageText = [
 	"index.html",
 	"robots.txt",
@@ -58,9 +61,11 @@ const overlap = (a, b) => {
 	return inside(x, y) || inside(y, x);
 };
 for (const input of [web, distros, page, sdk, wland, join(root, "docker")]) {
-	for (const o of [dest, out, old])
+	for (const o of [dest, out, old, cache])
 		if (overlap(o, input)) throw new Error(`${o} overlaps the input directory ${input}`);
 }
+for (const o of [dest, out, old])
+	if (overlap(o, cache)) throw new Error(`${o} overlaps the piece cache ${cache}`);
 const missing = [
 	...[...pageText, ...pageBin].map((f) => join(page, f)),
 	sdk,
@@ -120,9 +125,11 @@ console.log(`${template}: ${(templateBytes.length / 1048576).toFixed(1)} MiB in 
 for (const f of scripts) copy(join(root, "docker", f), `scripts/${f}`);
 
 // The disk images as pieces: img/NAME/VERSION/NNNNNN and img/NAME.json
+const used = new Set();
 function pieces(name, src) {
-	const { manifest: m, stored, storedBytes, rawBytes } = writePieces(src, join(out, "img"), name);
-	console.log(`img/${name}: ${(m.size / 1048576).toFixed(0)} MiB image, ${stored} pieces, ${m.zero.length} all-zero, gzip ${(storedBytes / 1048576).toFixed(0)} MiB (${rawBytes ? ((storedBytes / rawBytes) * 100).toFixed(0) : "?"}%) version ${m.version}`);
+	const { manifest: m, stored, storedBytes, rawBytes, sha256, cached } = writePieces(src, join(out, "img"), name, cache);
+	used.add(sha256);
+	console.log(`img/${name}: ${(m.size / 1048576).toFixed(0)} MiB image, ${stored} pieces, ${m.zero.length} all-zero, gzip ${(storedBytes / 1048576).toFixed(0)} MiB (${rawBytes ? ((storedBytes / rawBytes) * 100).toFixed(0) : "?"}%) version ${m.version}${cached ? ", from cache" : ""}`);
 }
 pieces("system", join(web, "system.img"));
 pieces("vendor", join(web, "vendor.img"));
@@ -133,6 +140,8 @@ pieces("alpine", join(distros, distro));
 const webview = join(web, "webview.apk");
 if (existsSync(webview)) pieces("webview", webview);
 else console.log("img/webview: skipped (run scripts/prepare-webview.sh)");
+// The cache keeps only this build's images, or it grows by an image per release
+for (const e of readdirSync(cache)) if (!used.has(e)) rmSync(join(cache, e), { recursive: true, force: true });
 
 // Cloudflare Pages headers: cross-origin isolation (shared memory for the
 // guest's CPUs), and long caching for content-addressed files
