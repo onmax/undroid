@@ -116,3 +116,32 @@ test("wheel: lines and pages are scaled to pixels", () => {
 	onCanvas.wheel(event({ deltaY: -1, deltaMode: 2 }));
 	assert.deepEqual(take(), [["wheel", 7]]);
 });
+
+test("a second finger is ignored, and lifting it does not release the first", () => {
+	const { onCanvas, event, take } = setup();
+	onCanvas.pointerdown(event({ pointerId: 1, clientX: 20, clientY: 50 }));
+	onCanvas.pointerdown(event({ pointerId: 2, clientX: 80, clientY: 50 }));
+	onCanvas.pointermove(event({ pointerId: 2, clientX: 70, clientY: 50 }));
+	onCanvas.pointerup(event({ pointerId: 2, clientX: 70, clientY: 50 }));
+	assert.deepEqual(take(), [["move", 0.2, 0.5], ["button", true]]);
+	onCanvas.pointerup(event({ pointerId: 1, clientX: 20, clientY: 50 }));
+	assert.deepEqual(take(), [["move", 0.2, 0.5], ["button", false]]);
+});
+
+test("lifting the first finger releases the touch, and the second does not take over", () => {
+	const { onCanvas, event, take } = setup();
+	onCanvas.pointerdown(event({ pointerId: 1, clientX: 20, clientY: 50 }));
+	onCanvas.pointerdown(event({ pointerId: 2, clientX: 80, clientY: 50 }));
+	onCanvas.pointerup(event({ pointerId: 1, clientX: 20, clientY: 50 }));
+	onCanvas.pointermove(event({ pointerId: 2, clientX: 70, clientY: 50 }));
+	assert.deepEqual(take(), [["move", 0.2, 0.5], ["button", true], ["move", 0.2, 0.5], ["button", false]]);
+});
+
+test("only the primary mouse button touches", () => {
+	const { onCanvas, event, take } = setup();
+	onCanvas.pointerdown(event({ pointerId: 1, pointerType: "mouse", button: 2, clientX: 20, clientY: 50 }));
+	onCanvas.pointerup(event({ pointerId: 1, pointerType: "mouse", button: 2, clientX: 20, clientY: 50 }));
+	assert.deepEqual(take(), []);
+	onCanvas.pointerdown(event({ pointerId: 1, pointerType: "mouse", button: 0, clientX: 20, clientY: 50 }));
+	assert.deepEqual(take(), [["move", 0.2, 0.5], ["button", true]]);
+});
