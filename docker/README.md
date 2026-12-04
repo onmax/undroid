@@ -78,29 +78,15 @@ No new wasm imports in either kernel.
 
 ## Android 13 images
 
-The Android 13 graphics work put hwcomposer.unkernel, our composer module,
-in the vendor image, and its source is not in this repo. Graphics (step 4)
-and the Waydroid images below record that work; they cannot be rebuilt
-from here.
-
-- System: the arm64 GSI, `system.img` from
-  `aosp_arm64-exp-TQ3A.230805.001.A3-10454027-66e107ed.zip` (sha256
-  `66e107edaf84b74ba1572be9a4216bf7ae45b3b7f0b516ba2b7aa365ba763905`, from
-  developer.android.com/topic/generic-system-image/releases).
-- Vendor: the vendor partition of the AOSP emulator image
-  `arm64-v8a-33_r02.zip` (sha1 `69883e92b77f8705af135ee86e1d87589f8f113e`,
-  dl.google.com/android/repository/sys-img/android/): same VNDK 33, software
-  HALs (KeyMint, gatekeeper, health, power, ...), a device manifest and a
-  vendor SELinux policy. Extract the GPT partition named `vendor` as
-  `emu-vendor.img`, then `android-vendor.sh emu-vendor.img vendor.img` edits
-  it with debugfs (keeping SELinux labels): `ro.zygote=zygote64` (kwemu runs
-  AArch64 only), `ro.apex.updatable=false` (the GSI's flattened APEXes),
-  `ro.crypto.state=unencrypted`, an empty `fstab.ranchu`, and
-  `/etc/init/unkernel.rc`, which disables what cannot run yet (surfaceflinger
-  and the composer: no OpenGL ES driver; the emulator HALs that need its
-  virtual devices) so their deaths do not restart zygote.
-
-Both go in the volume as `android/system.img` and `android/vendor.img`.
+The Android 13 bring-up booted the arm64 GSI on the vendor partition of the
+AOSP emulator image, then Waydroid's LineageOS 20, with hwcomposer.unkernel,
+our composer module, in the vendor image. That module's source is not in
+this repo, so those images cannot be rebuilt from here. The scripts that
+made and inspected them (android-vendor.sh, waydroid-vendor.sh,
+android-strip32.sh, android-apex.py, android-deps.py, android-hwc.sh) and the
+launcher and WebView stub apps are in git history only, before the commit
+"chore(guest): drop the Android 13 build scripts and stub apps". The
+sections below, down to "Android 16", record what that stage found.
 
 ## Boot
 
@@ -129,9 +115,9 @@ init's namespaces with `nsenter -t <init> -m -p -u -r -w`, except
 (Java processes, zygote and system_server log), `android-ss.sh` (the first
 system_server's log), `android-restarts.sh` (service deaths and onrestart
 actions), `android-netd.sh` (netd's log), `android-cycle.sh` (one zygote
-cycle). `android-chroot.sh` and `android-apex.py` run Android binaries
-without init (an earlier stage of the bring-up). `android-smoke.c` checks
-binder, eBPF and SELinux from a plain Linux guest on the Android kernel.
+cycle). `android-chroot.sh` runs Android binaries without init (an earlier
+stage of the bring-up). `android-smoke.c` checks binder, eBPF and SELinux
+from a plain Linux guest on the Android kernel.
 
 ## Status (2026-11-30)
 
@@ -160,14 +146,13 @@ binder, eBPF and SELinux from a plain Linux guest on the Android kernel.
   `89d5fb9a5c977adcc9fc7755483d3762c397b9c8579524f9d1df052b51c83fb3`, from
   ota.waydro.id) gives Mesa 26.0.8 (EGL/GLES; virgl, llvmpipe), LLVM 22,
   libdrm and the minigbm gralloc (allocator and mapper 4.0, gbm_mesa).
-  `android-deps.py` lists what they need.
 - hwcomposer.unkernel, our HWC2 module (composer 2.1 to 2.4): one
   display from the virtio-gpu connector; surfaceflinger composes everything
   with GLES (client composition); the client target is shown with KMS on
   /dev/dri/card0. virtio-gpu scans out only XRGB8888/ARGB8888 and
   surfaceflinger renders RGBA, so the module copies each frame with R and B
   swapped into one of two XRGB8888 dumb buffers. Vsync is a 60 Hz timer.
-- What it took on the Android side (android-vendor.sh): `ro.hardware.egl=mesa`,
+- What it took on the Android side (in the vendor image): `ro.hardware.egl=mesa`,
   `ro.hardware.gralloc=minigbm`, `ro.hardware.hwcomposer=unkernel`,
   `gralloc.gbm.device=/dev/dri/card0` (Mesa's GBM falls back to kms_swrast
   and dumb buffers there; renderD128 needs 3D, which Node has not), the
@@ -189,7 +174,7 @@ node js/cli.ts --kernel vendor/build/kernel-android-smp/vmlinux32.wasm --cpus 4 
   --append "printk.devkmsg=on log_buf_len=16M selinux_permissive androidboot.hardware=ranchu" ...
 ```
 
-What the boot needed beyond step 4's graphics (all in android-vendor.sh and
+What the boot needed beyond step 4's graphics (in the vendor image and
 android-chroot.sh unless noted):
 
 - no boot animation (`debug.sf.nobootanimation=1`): its 60 fps of software
@@ -229,14 +214,13 @@ in Android renders through virgl on the browser's WebGL 2, the composer
 scans out the client target as it is (patches/kernel/0007: virtio-gpu takes
 ABGR/XBGR), and the canvas paints the scanout.
 
-Wayland: with wland's relay in the vendor image (`WLANDR=wlandr` to
-waydroid-vendor.sh; the static `--link` build, wlandr
-0.1.0-261125-0023837, is `android/wlandr` in the volume), android-init.sh
-starts it outside Android at /dev/wayland/wayland-0 and the composer logs
+Wayland: with wland's relay in the Android 13 vendor image (the static
+`--link` build, wlandr 0.1.0-261125-0023837, is `android/wlandr` in the
+volume), android-init.sh starts it outside Android at /dev/wayland/wayland-0 and the composer logs
 `opened (wayland)`: client targets go to wland on the page as
 zwp_linux_dmabuf_v1 buffers (zero-copy virtio-gpu), with vsync from the
 page's frames. `?wayland=0` on the page, or a vendor image without wlandr,
-falls back to KMS.
+falls back to KMS. redroid 16's vendor.img has no wlandr.
 
 ## Persistence, Bluetooth and networking (2026-12-01)
 
@@ -264,34 +248,18 @@ The Google images (the GSI's system.img and the emulator's vendor image)
 may not be redistributed (Android SDK License 3.4; the GSI page: "You
 shouldn't redistribute GSIs"), so the system is now Waydroid's: LineageOS 20
 (Android 13), open source and published by Waydroid. Sizes after dropping
-the unused 32-bit trees (`android-strip32.sh`): system.img 1,744 MiB
+the unused 32-bit trees: system.img 1,744 MiB
 (515 MiB gzip), vendor.img 336 MiB (81 MiB gzip). Vanilla Waydroid was
-1,903 MiB / 448 MiB.
-
-```sh
-# .build/android/: lineage-20.0-20260927-VANILLA-waydroid_arm64-system.zip
-# and lineage-20.0-20261022-MAINLINE-waydroid_arm64-vendor.zip from
-# sourceforge.net/projects/waydroid (images/system/lineage/waydroid_arm64,
-# images/vendor/waydroid_arm64); system.img and waydroid-vendor.img unzipped
-# into the volume's android/
-cd /src/android
-SYSTEM_IMG=system.img HWC=hwcomposer.unkernel.so /d/waydroid-vendor.sh waydroid-vendor.img vendor.img
-/d/android-strip32.sh system.img vendor.img
-truncate -s 4G data.img && mkfs.ext4 -q -L data -O ^metadata_csum data.img
-# boot: --disk android/system.img:ro --disk android/vendor.img:ro
-#   --disk android/data.img --append "... androidboot.hardware=waydroid ..."
-```
-
-What Waydroid's host tool normally does, done here instead:
-- `android-chroot.sh` mounts binderfs and opens its nodes (0666): Waydroid's
-  init.rc leaves binder to its host.
-- `waydroid-vendor.sh` writes the props of Waydroid's waydroid.prop into
-  build.prop (minigbm_gbm_mesa gralloc, Mesa EGL, `ro.vndk.lite`).
+1,903 MiB / 448 MiB. waydroid-vendor.sh wrote the props of Waydroid's
+waydroid.prop into build.prop (minigbm_gbm_mesa gralloc, Mesa EGL,
+`ro.vndk.lite`), and android-strip32.sh deleted `/system/lib`, flattened
+APEX `lib/`, `/vendor/lib` (32-bit Mesa), `oat/arm`, and ELF32 binaries
+(app_process32, the 32-bit linker, drmserver, mediaserver, 32-bit HAL
+services); both are in git history only (see "Android 13 images").
+`android-chroot.sh` mounts binderfs and opens its nodes (0666), which
+Waydroid's init.rc leaves to its host.
 
 kwemu runs AArch64 only and Waydroid's images are 64/32-bit:
-- `android-strip32.sh` deletes `/system/lib`, flattened APEX `lib/`,
-  `/vendor/lib` (32-bit Mesa), `oat/arm`, and ELF32 binaries (app_process32,
-  the 32-bit linker, drmserver, mediaserver, 32-bit HAL services);
 - build.prop sets the ABI lists to arm64-v8a explicitly and `ro.zygote=zygote64`;
 - android-init.sh binds a primary-only `init.zygote64_32.rc` (there is no
   init.zygote64.rc), an init.rc without the 32-bit BoringSSL self-tests
