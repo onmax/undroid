@@ -1,8 +1,7 @@
 #!/bin/sh
 # Guest: how far Android's boot got: boot progress events, system_server's
 # last steps and errors, crashes (Java and native), and the zygote cycles.
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 echo "=== uptime $(cut -d' ' -f1 /proc/uptime)s, boot_completed=$($CH /system/bin/getprop sys.boot_completed) bootanim.exit=$($CH /system/bin/getprop service.bootanim.exit)"
 timeout 30 $CH /system/bin/logcat -d -b all -v time 2>/dev/null | grep -v ld.config > /tmp/all.log
 echo "=== boot progress (events):"

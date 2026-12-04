@@ -45,10 +45,9 @@ EOF
 f=$1
 role=$2
 [ -f "$f" ] || { echo "Failure [no such file: $f]"; exit 1; }
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
+. /mnt/host/android-ns.sh
 fail() { rm -rf "$f" "${d:-}"; echo "Failure [$1]"; exit 1; }
 [ -n "$IPID" ] || fail "Android is not running"
-CH="nsenter -t $IPID -m -p -u -r -w"
 [ "$($CH /system/bin/getprop sys.boot_completed)" = 1 ] || fail "Android is still booting"
 WV=com.android.webview
 WV_TRUSTED=$A/data/misc/undroid-webview.path

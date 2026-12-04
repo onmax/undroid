@@ -4,9 +4,8 @@
 # started (uptime): when init and the key services started (init's
 # ro.boottime.*), Android's boot_progress milestones, the boot animation's
 # end and the launcher's first resume (the events log, with uptime stamps).
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
+. /mnt/host/android-ns.sh
 [ -n "$IPID" ] || { echo "no Android init"; exit 1; }
-CH="nsenter -t $IPID -m -p -u -r -w"
 echo "=== uptime now $(cut -d' ' -f1 /proc/uptime)s, boot_completed=$($CH /system/bin/getprop sys.boot_completed)"
 echo "=== services started (s since kernel start):"
 $CH /system/bin/getprop | sed -n 's/^\[ro.boottime.\([^]]*\)\]: \[\([0-9]*\)\]$/\2 \1/p' | sort -n |

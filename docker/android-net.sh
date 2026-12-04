@@ -1,8 +1,7 @@
 #!/bin/sh
 # Guest: Android's network: eth0 as Android sees it, ConnectivityService's
 # networks (VALIDATED: its HTTP/HTTPS probes reached the internet), DNS.
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 echo "=== eth0:"; ip -o addr show dev eth0 2>&1 | cut -c1-120; ip route 2>&1 | head -4
 echo "=== ethernet / connectivity:"
 timeout 30 $CH /system/bin/dumpsys ethernet 2>&1 | grep -iE "interface|state|ip|eth0" | head -8 | cut -c1-200
