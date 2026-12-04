@@ -4,7 +4,7 @@
 //   node scripts/images.mjs fetch     download them into run/
 //   node scripts/images.mjs publish   upload run/'s files as a release, rewrite images.json
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -52,7 +52,7 @@ export async function fetchImages({ manifest, dir, log = console.log }) {
 		const url = `${manifest.release}/${name}.zst`;
 		const res = await fetch(url);
 		if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-		const part = `${dest}.part`;
+		const part = `${dest}.${randomUUID()}.part`;
 		const hash = createHash("sha256");
 		try {
 			await pipeline(Readable.fromWeb(/** @type {import("node:stream/web").ReadableStream} */ (res.body)), createZstdDecompress(), hashing(hash), createWriteStream(part));
