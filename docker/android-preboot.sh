@@ -43,6 +43,17 @@ microg_defaults() {
 	echo "preboot: microG prefs:"
 	cat $f
 }
+# df must measure /data before the umount: after it, df of the path is the root's row
+unmount_data() {
+	sync
+	usage=$(df -h /android/data 2>/dev/null | tail -1)
+	if umount /android/data 2>/dev/null; then
+		echo "preboot: /data unmounted"
+	else
+		fail "/data still mounted: $(grep ' /android/data ' /proc/mounts)"
+	fi
+	echo "$usage"
+}
 t=0
 while [ $t -lt $MAX ] && [ "$(prop sys.boot_completed)" != 1 ]; do sleep 10; t=$((t + 10)); done
 if [ "$(prop sys.boot_completed)" != 1 ]; then
@@ -86,14 +97,7 @@ else
 	echo "preboot: Android shut down after ${i}s"
 	[ -z "$gms" ] || microg_defaults
 fi
-sync
-usage=$(df -h /android/data 2>/dev/null | tail -1)
-if umount /android/data 2>/dev/null; then
-	echo "preboot: /data unmounted"
-else
-	fail "/data still mounted: $(grep ' /android/data ' /proc/mounts)"
-fi
-echo "$usage"
+unmount_data
 if [ -n "$failed" ]; then
 	echo "preboot: FAILED:${failed#;}"
 	exit 1

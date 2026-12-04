@@ -125,6 +125,22 @@ test("guest scripts source android-ns.sh instead of pasting its lines", () => {
 	assert.deepEqual(bad, []);
 });
 
+// unmount_data() from android-preboot.sh, cut out of the script (the script boots Android when run)
+const unmountData = /^unmount_data\(\) \{\n[\s\S]*?^\}$/m.exec(readFileSync(docker("android-preboot.sh"), "utf8"))?.[0] ?? "";
+
+test("android-preboot.sh reports /data's usage from before the umount", opts, () => {
+	assert.ok(unmountData.startsWith("unmount_data()"));
+	// busybox runs its own df/umount/sync before anything on PATH, so the stubs are functions;
+	// once /data is unmounted, df of its path shows the row of what is under it
+	const r = ash(`fail() { echo "fail: $1"; }
+		sync() { :; }
+		umount() { unmounted=1; }
+		df() { if [ -n "$unmounted" ]; then echo "devtmpfs 1G 0 1G 0% /dev"; else echo "/dev/wdd 8G 3G 5G 37% /android/data"; fi; }
+		${unmountData}
+		unmount_data`);
+	assert.deepEqual(lines(r.stdout), ["preboot: /data unmounted", "/dev/wdd 8G 3G 5G 37% /android/data"]);
+});
+
 // init.usb.rc as Android 16 ships it, cut to the adbd service and its neighbours
 const USB_RC = `on post-fs-data
     mkdir /data/adb 0700 root root encryption=Require
