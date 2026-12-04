@@ -86,12 +86,13 @@ else
 	[ -z "$gms" ] || microg_defaults
 fi
 sync
+usage=$(df -h /android/data 2>/dev/null | tail -1)
 if umount /android/data 2>/dev/null; then
 	echo "preboot: /data unmounted"
 else
 	fail "/data still mounted: $(grep ' /android/data ' /proc/mounts)"
 fi
-df -h /dev/wdd 2>/dev/null | tail -1
+echo "$usage"
 if [ -n "$failed" ]; then
 	echo "preboot: FAILED:${failed#;}"
 	exit 1
