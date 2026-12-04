@@ -34,6 +34,7 @@ const pageBin = [
 	"screen.js",
 	"input.js",
 	"boot.js",
+	"storage.js",
 	"sw.js",
 	"favicon.svg",
 	"og.png",

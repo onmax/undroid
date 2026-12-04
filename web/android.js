@@ -17,6 +17,7 @@
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
 import { fetchScripts, copyScripts, runInit } from "./boot.js";
+import { syncWhenHidden } from "./storage.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
 const q = new URLSearchParams(location.search);
@@ -727,7 +728,7 @@ async function main() {
 	if (useWayland) wl = attachWayland(vm, box, stage, canvas, (active) => { if (!active) st.kick(); });
 	wireInput(vm, box, { win: window, domCodeToLinux, BTN_LEFT });
 	void autotaps(vm);
-	// The app flushes the guest's disks on quit and when hidden (KW.sync()).
+	syncWhenHidden(vm, window, log);
 	window.KW = { started: true, sync: (opts) => vm.sync(opts), stats: () => vm.stats(), wayland: () => ({ ...wl, activeWin: !!wl.activeWin }) };
 
 	// Format concise JIT and block I/O telemetry from vm.stats().
