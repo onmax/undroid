@@ -309,12 +309,13 @@ fi
 # /proc/sysrq-trigger is a null node on Alpine's /tmp (nodev: writes fail).
 # Its own node, not /dev/null: init.rc makes it root:system 0220.
 rm -f /tmp/sysrq-null && mknod -m 666 /tmp/sysrq-null c 1 3
-# After the pivot only shell built-ins are left (Alpine's tools need its
-# loader): clear the environment and exec init.
-unshare -p -f -m -u sh -c "{ [ -w /proc/sys/kernel/osrelease ] && echo $RELEASE > /proc/sys/kernel/osrelease || true; } &&
+# After the pivot only shell built-ins run: Alpine's programs are under the
+# old root, and Android's need the linker in /apex, empty until init mounts
+# it. So init's environment is cleared before (env -i, with Alpine's PATH for
+# the steps up to the pivot), and after it the shell unsets its own variables.
+env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin unshare -p -f -m -u sh -c "{ [ -w /proc/sys/kernel/osrelease ] && echo $RELEASE > /proc/sys/kernel/osrelease || true; } &&
 	mount --make-rprivate / && mount -t proc proc $A/proc && mount --bind /tmp/sysrq-null $A/proc/sysrq-trigger && cd $A &&
-	pivot_root . debug_ramdisk/.oldroot && cd / &&
-	for v in \$(export -p | sed -n 's/^export \([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do unset \$v; done &&
+	pivot_root . debug_ramdisk/.oldroot && cd / && unset OLDPWD PWD SHLVL &&
 	export PATH=/system/bin INIT_STARTED_AT=$(date +%s)000000000 &&
 	exec /system/bin/init ${INIT_STAGE:-selinux_setup}" </dev/null >/tmp/init.out 2>&1 &
 INIT=$!
