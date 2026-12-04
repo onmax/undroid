@@ -63,10 +63,15 @@ export async function copyScripts(exec, files) {
 }
 
 /**
- * Run android-init.sh, its output in /tmp/init-report.txt.
+ * Run android-init.sh, its output in /tmp/init-report.txt. With REPORT=0 it
+ * does not end while Android's init runs, so any end is a failure: resolves
+ * with the line that says why (the script's own last line when it has one).
  * @param {Exec} exec
- * @param {{ wayland: boolean, dpi: number, wait: number }} opts
+ * @param {{ wayland: boolean, dpi: number }} opts
  */
-export function startInit(exec, { wayland, dpi, wait }) {
-	return exec(`REPORT=0 ANDROID_WAYLAND=${wayland ? 1 : 0} REDROID_DPI=${dpi} /mnt/host/android-init.sh ${wait} > /tmp/init-report.txt 2>&1`);
+export async function runInit(exec, { wayland, dpi }) {
+	const r = await exec(`REPORT=0 ANDROID_WAYLAND=${wayland ? 1 : 0} REDROID_DPI=${dpi} /mnt/host/android-init.sh > /tmp/init-report.txt 2>&1; ` +
+		"rc=$?; tail -n 1 /tmp/init-report.txt; exit $rc");
+	const last = String(r.stdout || "").trim().split("\n").pop();
+	return last.startsWith("android-init.sh: ") ? last : `android-init.sh ended (exit ${r.exitCode})${last ? `: ${last}` : ""}`;
 }

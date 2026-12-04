@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fetchScripts, copyScripts, startInit } from "../../web/boot.js";
+import { fetchScripts, copyScripts, runInit } from "../../web/boot.js";
 
 // The guest extracts with Alpine's busybox tar
 const busybox = spawnSync("busybox", ["true"]).error ? undefined : "busybox";
@@ -62,10 +62,25 @@ test("the scripts are fetched all at once", async () => {
 
 test("android-init.sh runs with REPORT=0, its output in /tmp/init-report.txt", async () => {
 	const f = setup();
-	await startInit(f.exec, { wayland: true, dpi: 240, wait: 1800 });
+	await runInit(f.exec, { wayland: true, dpi: 240 });
 	assert.equal(f.calls.length, 1);
-	assert.match(f.calls[0].cmd, /^REPORT=0 ANDROID_WAYLAND=1 REDROID_DPI=240 \/mnt\/host\/android-init\.sh\b/);
-	assert.match(f.calls[0].cmd, /> \/tmp\/init-report\.txt 2>&1$/);
+	assert.match(f.calls[0].cmd, /^REPORT=0 ANDROID_WAYLAND=1 REDROID_DPI=240 \/mnt\/host\/android-init\.sh > \/tmp\/init-report\.txt 2>&1;/);
+});
+
+/** A guest whose android-init.sh ends with `result`, as the exec reports it. */
+const endsWith = (result) => async () => ({ stderr: "", ...result });
+
+test("when android-init.sh ends, the page gets its last line", async () => {
+	const line = "android-init.sh: no Android init at /android/system/bin/init (is system.img attached?)";
+	assert.equal(await runInit(endsWith({ exitCode: 1, stdout: `${line}\n` }), { wayland: false, dpi: 240 }), line);
+	assert.equal(await runInit(endsWith({ exitCode: 1, stdout: "=== init stdout/stderr:\nsh: exec: line 4: /system/bin/init: not found\nandroid-init.sh: Android's init exited (status 127)\n" }), { wayland: false, dpi: 240 }),
+		"android-init.sh: Android's init exited (status 127)");
+});
+
+test("an end without the script's own line still says how it ended", async () => {
+	assert.equal(await runInit(endsWith({ exitCode: 137, stdout: "" }), { wayland: false, dpi: 240 }), "android-init.sh ended (exit 137)");
+	assert.equal(await runInit(endsWith({ exitCode: 127, stdout: "sh: /mnt/host/android-init.sh: not found\n" }), { wayland: false, dpi: 240 }),
+		"android-init.sh ended (exit 127): sh: /mnt/host/android-init.sh: not found");
 });
 
 test("a script the server does not have stops the boot, naming it", async () => {
