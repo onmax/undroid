@@ -4,6 +4,8 @@
 // the window, the log and navigator.storage come in as arguments, so node
 // can drive this with fakes.
 
+import { errText } from "./boot.js";
+
 /**
  * Ask the guest to flush its disks (vm.sync(): the SDK's sync IRQ) when the
  * page is hidden, which is the last event a phone's browser reliably sends
@@ -15,7 +17,7 @@
 export function syncWhenHidden(vm, win, log) {
 	const sync = (why) => vm.sync().then(
 		(done) => { if (!done) log(`sync (${why}): the disks did not confirm in time`); },
-		(e) => log(`sync (${why}): ${e?.message || e}`));
+		(e) => log(`sync (${why}): ${errText(e)}`));
 	win.document.addEventListener("visibilitychange", () => {
 		if (win.document.visibilityState === "hidden") sync("hidden");
 	});
