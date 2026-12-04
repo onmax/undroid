@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
-import { fetchImages, siteInputs } from "../../scripts/images.mjs";
+import { assertReleaseAssets, fetchImages, siteInputs } from "../../scripts/images.mjs";
 
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 const pin = (b) => ({ size: b.length, sha256: sha256(b) });
@@ -129,4 +129,11 @@ test("fetchImages: two concurrent fetches of one image both succeed", async (t) 
 	await Promise.all([first, second]);
 	assert.deepEqual(readFileSync(join(dir, "disk.img")), file);
 	assert.deepEqual(readdirSync(dir), ["disk.img"]);
+});
+
+test("assertReleaseAssets accepts a release with every asset and names the missing ones otherwise", () => {
+	const names = ["kernel.wasm", "system.img"];
+	assertReleaseAssets("images-a", names, ["system.img.zst", "kernel.wasm.zst", "extra.zst"]);
+	assert.throws(() => assertReleaseAssets("images-a", names, ["kernel.wasm.zst"]), /images-a lacks system\.img\.zst/);
+	assert.throws(() => assertReleaseAssets("images-a", names, []), /kernel\.wasm\.zst, system\.img\.zst/);
 });
