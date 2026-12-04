@@ -14,6 +14,22 @@
 # app that takes it into every app that shows web content. Only the page's own
 # WebView download ("webview") may install it, and android-webview.sh trusts
 # only that install or a system package.
+A=/android
+# Android's path of a file under /android/data
+apath() { echo "/data${1#$A/data}"; }
+# stdin: the APK paths of an unzipped bundle. Prints the ones to install:
+# not another CPU's splits (kwemu runs 64-bit ARM only), and not standalones/
+# (bundletool's whole-app APKs for pre-split devices). Returns 1 when the
+# bundle has code for other CPUs but none for arm64-v8a.
+select_apks() {
+	other='[._-](armeabi_v7a|armeabi|x86|x86_64|mips|mips64)\.apk$'
+	all=$(grep -v '/standalones/')
+	if echo "$all" | grep -qiE "$other" && ! echo "$all" | grep -qiE '[._-]arm64_v8a\.apk$'; then
+		return 1
+	fi
+	echo "$all" | grep -viE "$other" || :
+}
+[ -z "${ANDROID_INSTALL_SOURCE_ONLY:-}" ] || return 0
 f=$1
 role=$2
 [ -f "$f" ] || { echo "Failure [no such file: $f]"; exit 1; }
@@ -22,9 +38,6 @@ fail() { rm -rf "$f" "${d:-}"; echo "Failure [$1]"; exit 1; }
 [ -n "$IPID" ] || fail "Android is not running"
 CH="nsenter -t $IPID -m -p -u -r -w"
 [ "$($CH /system/bin/getprop sys.boot_completed)" = 1 ] || fail "Android is still booting"
-A=/android
-# Android's path of a file under /android/data
-apath() { echo "/data${1#$A/data}"; }
 WV=com.android.webview
 WV_TRUSTED=$A/data/misc/undroid-webview.path
 wv_path() { $CH /system/bin/cmd package path $WV 2>/dev/null; }
@@ -43,14 +56,10 @@ case "$f" in
 	mkdir -p "$d"
 	unzip -q -o "$f" -d "$d" >/dev/null 2>&1 || fail "not a readable app bundle (an encrypted .apkm from an old APKMirror?)"
 	rm -f "$f"
-	# The splits for another CPU (kwemu runs 64-bit ARM only)
-	other='[._](armeabi_v7a|armeabi|x86|x86_64|mips|mips64)\.apk$'
 	all=$(find "$d" -name '*.apk' | sort)
 	[ -n "$all" ] || fail "no APK in the bundle"
-	apks=$(echo "$all" | grep -viE "$other")
-	if echo "$all" | grep -qiE "$other" && ! echo "$all" | grep -qiE '[._]arm64_v8a\.apk$'; then
-		fail "INSTALL_FAILED_NO_MATCHING_ABIS: the bundle has no 64-bit ARM (arm64-v8a) code"
-	fi
+	apks=$(echo "$all" | select_apks) || fail "INSTALL_FAILED_NO_MATCHING_ABIS: the bundle has no 64-bit ARM (arm64-v8a) code"
+	[ -n "$apks" ] || fail "no APK in the bundle"
 	# One install session for all of them: create, write each, commit
 	PM="$CH /system/bin/cmd package"
 	out=$($PM install-create -r -g 2>&1)
