@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -109,6 +109,20 @@ test("android-ns.sh finds Android's second-stage init and enters its namespaces"
 test("android-ns.sh leaves IPID empty when Android is not running", opts, () => {
 	const r = ns(PS.slice(0, 3));
 	assert.equal(lines(r.stdout)[0], "IPID=");
+});
+
+// One copy of the IPID/nsenter lines: every script that uses them sources android-ns.sh
+test("guest scripts source android-ns.sh instead of pasting its lines", () => {
+	const dirs = ["docker", "scripts"].map((d) => new URL(`../../${d}/`, import.meta.url).pathname);
+	const files = dirs.flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".sh")).map((f) => join(d, f)));
+	const own = docker("android-ns.sh");
+	const bad = files.filter((f) => f !== own).flatMap((f) => {
+		const text = readFileSync(f, "utf8");
+		const uses = /\$CH\b|\$IPID\b|\$\{IPID\}/.test(text);
+		const sources = text.includes(". /mnt/host/android-ns.sh");
+		return [/nsenter -t/.test(text) && `${f}: pastes nsenter`, /second_stage \{print/.test(text) && `${f}: pastes the IPID lookup`, uses && !sources && `${f}: uses IPID/CH without sourcing`].filter(Boolean);
+	});
+	assert.deepEqual(bad, []);
 });
 
 // init.usb.rc as Android 16 ships it, cut to the adbd service and its neighbours

@@ -1,8 +1,7 @@
 #!/bin/sh
 # Guest: the full logcat of one zygote cycle (end of preload to the next
 # start), and the crash buffer.
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 timeout 30 $CH /system/bin/logcat -d -v time 2>/dev/null | grep -v ld.config > /tmp/all.log
 echo "=== logcat lines: $(wc -l < /tmp/all.log)"
 awk '/D\/Zygote.*end preload/ {n++} n==1' /tmp/all.log | awk '/START com.android.internal.os.ZygoteInit/ {exit} {print}' \

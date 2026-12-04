@@ -1,8 +1,7 @@
 #!/bin/sh
 # Guest: our composer module's log, the allocator's and surfaceflinger's
 # errors (logcat -s, so nothing else crowds them out).
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
-CH="nsenter -t $IPID -m -p -u -r -w"
+. /mnt/host/android-ns.sh
 echo "=== sys.use_memfd=$($CH /system/bin/getprop sys.use_memfd)"
 echo "=== hwc-unkernel / HWComposer / gralloc:"
 timeout 20 $CH /system/bin/logcat -d -b all -v time -s hwc-unkernel:* HWComposer:* minigbm:* cros_gralloc:* \

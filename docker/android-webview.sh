@@ -5,9 +5,8 @@
 #   android-webview.sh enable   set the installed package as the implementation
 #   android-webview.sh home     leave the Install WebView trampoline
 #   android-webview.sh pin      put Install WebView on the home screen
-IPID=$(ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}')
+. /mnt/host/android-ns.sh
 [ -n "$IPID" ] || { echo "idle"; exit 1; }
-CH="nsenter -t $IPID -m -p -u -r -w"
 cmd() { $CH /system/bin/cmd "$@"; }
 pm() { $CH /system/bin/cmd package "$@"; }
 WV=com.android.webview

@@ -11,12 +11,13 @@ SETTLE=${2:-120}
 /mnt/host/android-init.sh $((MAX + SETTLE + 600)) > /tmp/init-report.txt 2>&1 &
 REPORT=$!
 # Android's init, once android-init.sh started it
-ipid() { ps -o pid,args | awk '$2 == "/system/bin/init" && $3 == "second_stage" {print $1; exit}'; }
 i=0
-while [ $i -lt 120 ] && [ -z "$(ipid)" ]; do sleep 2; i=$((i + 2)); done
-IPID=$(ipid)
+while [ $i -le 120 ]; do
+	. /mnt/host/android-ns.sh
+	[ -z "$IPID" ] || break
+	sleep 2; i=$((i + 2))
+done
 [ -n "$IPID" ] || { echo "preboot: FAILED: Android's init did not start"; exit 1; }
-CH="nsenter -t $IPID -m -p -u -r -w"
 prop() { $CH /system/bin/getprop "$1" 2>/dev/null; }
 failed=""
 fail() { echo "preboot: $1"; failed="$failed; $1"; }
