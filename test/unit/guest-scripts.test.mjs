@@ -155,6 +155,16 @@ test("android-init.sh init_exited ends with init's status and its output", opts,
 	assert.deepEqual(lines(r.stdout).slice(-3), ["=== init stdout/stderr:", "boom", "android-init.sh: Android's init exited (status 3)"]);
 });
 
+for (const [name, report, line] of [
+	["REPORT=0", "0", "=== starting init second_stage (REPORT=0: waiting until it exits)"],
+	["the default", "", "=== starting init second_stage (waiting 60s)"],
+]) {
+	test(`android-init.sh's start line is true with ${name}`, opts, () => {
+		const r = ash(`. ${docker("android-init.sh")}; WAIT=60; start_line`, { ANDROID_INIT_SOURCE_ONLY: "1", ...(report && { REPORT: report }) });
+		assert.equal(r.stdout.trim(), line);
+	});
+}
+
 // Outside the guest there is no /android: the script must stop at its first check
 test("android-init.sh ends with one line for the page when Android's init is missing", existsSync("/android") ? { skip: "this machine has /android" } : opts, () => {
 	const r = spawnSync("busybox", ["ash", docker("android-init.sh"), "1"], { encoding: "utf8", env: { PATH: process.env.PATH } });
