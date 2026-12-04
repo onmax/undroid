@@ -16,7 +16,7 @@
 // started with UNDROID_TEST_HOOKS=1).
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
-import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady } from "./boot.js";
+import { kernelAndData, fetchScripts, copyScripts, runInit, untilReady, bootProbeCmd, SCREEN_PROBE_CMD } from "./boot.js";
 import { syncWhenHidden, keepData } from "./storage.js";
 import { DATA_TEMPLATE, DISTRO_FILE, RUN_FILES, SCRIPTS } from "./files.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
@@ -764,20 +764,12 @@ async function main() {
 	// One probe at a time. The old 2s poll started a new shell even when the last
 	// getprop was still running, and the page logged nothing until this flipped.
 	const PROBE_SECONDS = 15;
-	const probeCmd = "IPID=$(ps -o pid,args | awk '$2 == \"/system/bin/init\" && $3 == \"second_stage\" {print $1; exit}'); " +
-		"if [ -z \"$IPID\" ]; then echo NOINIT; exit 0; fi; " +
-		"P=\"timeout 8 nsenter -t $IPID -m -p -u -r -w /system/bin/getprop\"; " +
-		`end=$(($(cut -d. -f1 /proc/uptime) + ${PROBE_SECONDS})); ` +
-		`while [ "$(cut -d. -f1 /proc/uptime)" -lt "$end" ] && [ "$($P sys.boot_completed)" != 1 ]; do sleep 1; done; ` +
-		"$P | grep -E '^\\[(sys\\.boot_completed|init\\.svc\\.(zygote|system_server|surfaceflinger|bootanim))\\]:'";
-	const screenProbeCmd = "IPID=$(ps -o pid,args | awk '$2 == \"/system/bin/init\" && $3 == \"second_stage\" {print $1; exit}'); " +
-		"W=\"timeout 8 nsenter -t $IPID -m -p -u -r -w /system/bin/cmd window\"; $W size; $W density";
 	let initEnded = false;
 	const watchBoot = async () => {
 		if (androidReady.done || initEnded) return;
 		let text;
 		try {
-			const r = await exec(probeCmd, { timeout: 20_000 });
+			const r = await exec(bootProbeCmd(PROBE_SECONDS), { timeout: 20_000 });
 			text = String(r?.stdout || "");
 		} catch (e) {
 			log(`boot: probe failed (${e?.message || e}); ${fmtStats()}`);
@@ -793,7 +785,7 @@ async function main() {
 		if (props["sys.boot_completed"] === "1") {
 			log("Android is ready (boot completed)");
 			markReady();
-			exec(screenProbeCmd, { timeout: 20_000 })
+			exec(SCREEN_PROBE_CMD, { timeout: 20_000 })
 				.then((r) => log(`screen: ${describeScreenProbe(r)}`))
 				.catch((e) => log(`screen: probe failed (${e?.message || e})`));
 			// nettest=1 (tests): Android's network report into the page's log
