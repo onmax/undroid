@@ -3,7 +3,7 @@
 ## From a fresh clone to a booting page
 
 ```sh
-pnpm install                # Node 24 or newer
+pnpm install                # Node 24.2 or newer
 pnpm run fetch-alpine       # Alpine, as distros/alpine.erofs
 pnpm run fetch-images       # the built files in run/, as images.json pins them
 pnpm run dev                # serves http://127.0.0.1:8788/ and opens it
