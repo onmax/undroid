@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import vm from "node:vm";
 
 const ORIGIN = "https://undroid.test";
@@ -122,6 +122,22 @@ test("keeps pieces: a repeat read downloads nothing", async () => {
 	const res = await sw.get("/img/disk.img", { range: "bytes=0-3371" });
 	assert.deepEqual(await body(res), bytes);
 	assert.equal(sw.fetched.length, before);
+});
+
+test("refuses a piece that arrives short and does not keep it", async () => {
+	for (const { i, plain } of [{ i: 0, plain: [] }, { i: 2, plain: [2] }, { i: 3, plain: [] }]) {
+		const { files } = site({ plain });
+		const path = `/img/disk/v1/${String(i).padStart(6, "0")}`;
+		const whole = /** @type {Uint8Array} */ (files.get(path));
+		files.set(path, plain.length ? whole.subarray(0, 100) : gzipSync(gunzipSync(whole).subarray(0, 100)));
+		const sw = load(files);
+		const res = await sw.get("/img/disk.img", { range: `bytes=${i * 1024}-${i * 1024 + 199}` });
+		assert.equal(res.status, 502, `piece ${i}`);
+		assert.match(await res.text(), /000\d+: 100 bytes, not (1024|300)/);
+		await settle();
+		const urls = (await (await sw.caches.open("img-pieces-v2")).keys()).map((r) => r.url);
+		assert.ok(!urls.includes(`${ORIGIN}${path}`), `piece ${i} is not cached`);
+	}
 });
 
 test("drops cached pieces of the image's other versions only", async () => {

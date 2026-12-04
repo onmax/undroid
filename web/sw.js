@@ -61,7 +61,7 @@ async function gunzip(bytes) {
 	return new Uint8Array(out);
 }
 
-function download(url, encoded) {
+function download(url, encoded, length) {
 	let p = inflight.get(url);
 	if (!p) {
 		p = (async () => {
@@ -69,6 +69,8 @@ function download(url, encoded) {
 			if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
 			let bytes = new Uint8Array(await r.arrayBuffer());
 			if (encoded) bytes = await gunzip(bytes);
+			// A short piece would be served zero-filled and kept until the next image version
+			if (bytes.length !== length) throw new Error(`${url}: ${bytes.length} bytes, not ${length}`);
 			const cache = await caches.open(CACHE);
 			await cache.put(url, new Response(bytes)).catch(() => {}); // full storage: still served
 			return bytes;
@@ -85,7 +87,8 @@ async function cached(url) {
 }
 
 async function piece(base, m, i) {
-	if (m.zero.has(i)) return new Uint8Array(Math.min(m.piece, m.size - i * m.piece));
+	const length = (i) => Math.min(m.piece, m.size - i * m.piece);
+	if (m.zero.has(i)) return new Uint8Array(length(i));
 	const url = pieceUrl(base, m, i);
 	const have = inflight.has(url) ? null : await cached(url);
 	if (have) return have;
@@ -95,9 +98,9 @@ async function piece(base, m, i) {
 		if (m.zero.has(k)) continue;
 		const u = pieceUrl(base, m, k);
 		if (inflight.has(u)) continue;
-		cached(u).then((c) => { if (!c) download(u, encoded(k)).catch(() => {}); });
+		cached(u).then((c) => { if (!c) download(u, encoded(k), length(k)).catch(() => {}); });
 	}
-	return download(url, encoded(i));
+	return download(url, encoded(i), length(i));
 }
 
 async function serve(req, base) {
