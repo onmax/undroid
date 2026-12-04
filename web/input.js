@@ -39,9 +39,16 @@ export function wireInput(vm, canvas, { win, domCodeToLinux, BTN_LEFT }) {
 	};
 	canvas.addEventListener("pointerup", up);
 	canvas.addEventListener("pointercancel", up);
+	// One notch is 100 px of scroll; a line is a third of a notch, as in Firefox
+	const PX_PER_NOTCH = 100, PX_PER_LINE = 33, PX_PER_PAGE = 800;
+	let scrolled = 0;
 	canvas.addEventListener("wheel", (e) => {
-		ev()?.tabletWheel(e.deltaY < 0 ? 1 : -1);
 		e.preventDefault();
+		scrolled += e.deltaY * [1, PX_PER_LINE, PX_PER_PAGE][e.deltaMode];
+		const notches = Math.trunc(scrolled / PX_PER_NOTCH);
+		if (!notches) return;
+		scrolled -= notches * PX_PER_NOTCH;
+		ev()?.tabletWheel(-notches);
 	}, { passive: false });
 	const keys = { Escape: KEY_BACK };
 	const devtoolsKeys = ["KeyI", "KeyJ", "KeyC", "KeyK"];
