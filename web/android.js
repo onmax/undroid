@@ -877,7 +877,7 @@ async function main() {
 	};
 	setTimeout(watchBoot, 8_000);
 	const wait = Number(q.get("wait") || 1800);
-	exec(`LOG_LINES=1 ANDROID_WAYLAND=${useWayland ? 1 : 0} REDROID_DPI=${screenSize.dpi} /mnt/host/android-init.sh ${wait} > /tmp/init-report.txt 2>&1`)
+	exec(`REPORT=0 ANDROID_WAYLAND=${useWayland ? 1 : 0} REDROID_DPI=${screenSize.dpi} /mnt/host/android-init.sh ${wait} > /tmp/init-report.txt 2>&1`)
 		.then((r) => log(`android-init.sh ended: exit ${r.exitCode}`)).catch((e) => log(`init: ${e}`));
 	vm.gl?.ready?.then((r) => log(`GL renderer: ${r}`)).catch((e) => log(`GL: ${e}`));
 }
