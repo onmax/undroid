@@ -61,7 +61,9 @@ async function gunzip(bytes) {
 	return new Uint8Array(out);
 }
 
-function download(url, encoded, length) {
+// The bytes are answered as soon as they are here; the cache write goes to
+// waitUntil, which keeps the worker alive until it is done
+function download(url, encoded, length, waitUntil) {
 	let p = inflight.get(url);
 	if (!p) {
 		p = (async () => {
@@ -71,12 +73,12 @@ function download(url, encoded, length) {
 			if (encoded) bytes = await gunzip(bytes);
 			// A short piece would be served zero-filled and kept until the next image version
 			if (bytes.length !== length) throw new Error(`${url}: ${bytes.length} bytes, not ${length}`);
-			const cache = await caches.open(CACHE);
-			await cache.put(url, new Response(bytes)).catch(() => {}); // full storage: still served
 			return bytes;
 		})();
+		const stored = p.then(async (bytes) => (await caches.open(CACHE)).put(url, new Response(bytes))).catch(() => {}); // full storage: still served
+		waitUntil(stored);
 		inflight.set(url, p);
-		p.finally(() => inflight.delete(url)).catch(() => {});
+		stored.finally(() => inflight.delete(url));
 	}
 	return p;
 }
@@ -86,7 +88,7 @@ async function cached(url) {
 	return r ? new Uint8Array(await r.arrayBuffer()) : null;
 }
 
-async function piece(base, m, i) {
+async function piece(base, m, i, waitUntil) {
 	const length = (i) => Math.min(m.piece, m.size - i * m.piece);
 	if (m.zero.has(i)) return new Uint8Array(length(i));
 	const url = pieceUrl(base, m, i);
@@ -98,12 +100,12 @@ async function piece(base, m, i) {
 		if (m.zero.has(k)) continue;
 		const u = pieceUrl(base, m, k);
 		if (inflight.has(u)) continue;
-		cached(u).then((c) => { if (!c) download(u, encoded(k), length(k)).catch(() => {}); });
+		waitUntil(cached(u).then((c) => c || download(u, encoded(k), length(k), waitUntil)).catch(() => {}));
 	}
-	return download(url, encoded(i), length(i));
+	return download(url, encoded(i), length(i), waitUntil);
 }
 
-async function serve(req, base) {
+async function serve(req, base, waitUntil) {
 	const m = await manifest(base);
 	const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get("range") || "");
 	let start = 0, end = m.size - 1;
@@ -121,7 +123,7 @@ async function serve(req, base) {
 	}
 	const out = new Uint8Array(end - start + 1);
 	const p0 = Math.floor(start / m.piece), p1 = Math.floor(end / m.piece);
-	const parts = await Promise.all(Array.from({ length: p1 - p0 + 1 }, (_, k) => piece(base, m, p0 + k)));
+	const parts = await Promise.all(Array.from({ length: p1 - p0 + 1 }, (_, k) => piece(base, m, p0 + k, waitUntil)));
 	for (let k = 0; k < parts.length; k++) {
 		const pStart = (p0 + k) * m.piece;
 		const from = Math.max(start, pStart), to = Math.min(end, pStart + parts[k].length - 1);
@@ -145,5 +147,5 @@ sw.addEventListener("fetch", (e) => {
 	if (url.origin !== location.origin || e.request.method !== "GET") return;
 	const m = /^(.*\/img\/[a-z0-9_-]+)\.img$/.exec(url.pathname);
 	if (!m) return;
-	e.respondWith(serve(e.request, m[1]).catch((err) => new Response(String(err?.message || err), { status: 502 })));
+	e.respondWith(serve(e.request, m[1], (p) => e.waitUntil(p)).catch((err) => new Response(String(err?.message || err), { status: 502 })));
 });
