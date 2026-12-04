@@ -28,6 +28,14 @@ init_exited() {
 	echo "=== init stdout/stderr:"; tail -20 /tmp/init.out
 	fail "Android's init exited (status $rc)"
 }
+# The page's start line: with REPORT=0 nothing waits a fixed time
+start_line() {
+	if [ "${REPORT:-1}" = 0 ]; then
+		echo "=== starting init second_stage (REPORT=0: waiting until it exits)"
+	else
+		echo "=== starting init second_stage (waiting ${WAIT}s)"
+	fi
+}
 [ -z "${ANDROID_INIT_SOURCE_ONLY:-}" ] || return 0
 WAIT=${1:-60}
 A=/android
@@ -127,7 +135,7 @@ dmesg -c >/dev/null
 # on it (init's log survives a crash of the machine)
 [ "${KMSG:-0}" = 1 ] || dmesg -n 1
 
-echo "=== starting init second_stage (waiting ${WAIT}s)"
+start_line
 # In its own PID namespace init is PID 1, as it expects, and its reboot()
 # ends that namespace instead of the machine. In its own mount namespace
 # /android becomes the real root (pivot_root, as a first-stage init does):
