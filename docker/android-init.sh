@@ -294,6 +294,9 @@ fi
 # /proc/sysrq-trigger is a null node on Alpine's /tmp (nodev: writes fail).
 # Its own node, not /dev/null: init.rc makes it root:system 0220.
 rm -f /tmp/sysrq-null && mknod -m 666 /tmp/sysrq-null c 1 3
+# init sets ro.boottime.init from FIRST_STAGE_STARTED_AT, boot clock in ns:
+# here the start of the init below (/proc/uptime counts the boot clock).
+STARTED_AT=$(awk '{printf "%.0f", $1 * 1e9}' /proc/uptime)
 # After the pivot only shell built-ins run: Alpine's programs are under the
 # old root, and Android's need the linker in /apex, empty until init mounts
 # it. So init's environment is cleared before (env -i, with Alpine's PATH for
@@ -301,7 +304,7 @@ rm -f /tmp/sysrq-null && mknod -m 666 /tmp/sysrq-null c 1 3
 env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin unshare -p -f -m -u sh -c "{ [ -w /proc/sys/kernel/osrelease ] && echo $RELEASE > /proc/sys/kernel/osrelease || true; } &&
 	mount --make-rprivate / && mount -t proc proc $A/proc && mount --bind /tmp/sysrq-null $A/proc/sysrq-trigger && cd $A &&
 	pivot_root . debug_ramdisk/.oldroot && cd / && unset OLDPWD PWD SHLVL &&
-	export PATH=/system/bin INIT_STARTED_AT=$(date +%s)000000000 &&
+	export PATH=/system/bin FIRST_STAGE_STARTED_AT=$STARTED_AT &&
 	exec /system/bin/init ${INIT_STAGE:-selinux_setup}" </dev/null >/tmp/init.out 2>&1 &
 INIT=$!
 i=0
