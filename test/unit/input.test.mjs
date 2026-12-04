@@ -12,11 +12,10 @@ function setup() {
 	const canvas = {
 		addEventListener: (type, fn) => { onCanvas[type] = fn; },
 		setPointerCapture: () => {},
-		focus: () => { canvas.focused = true; },
-		focused: false,
+		focus: () => {},
 		getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
 	};
-	const win = { addEventListener: (type, fn) => { onWindow[type] = fn; } };
+	const win = { document: { activeElement: /** @type {any} */ (canvas) }, addEventListener: (type, fn) => { onWindow[type] = fn; } };
 	const evdev = {
 		moveTo: (x, y) => calls.push(["move", x, y]),
 		tabletButton: (_, down) => calls.push(["button", down]),
@@ -26,7 +25,7 @@ function setup() {
 	wireInput({ evdev }, canvas, { win, domCodeToLinux: (c) => LINUX[c], BTN_LEFT });
 	const event = (init) => ({ prevented: false, preventDefault() { this.prevented = true; }, ...init });
 	const take = () => calls.splice(0);
-	return { canvas, onCanvas, onWindow, event, take };
+	return { win, canvas, onCanvas, onWindow, event, take };
 }
 
 test("a tap is a touch down and up at the pointer", () => {
@@ -50,4 +49,38 @@ test("keys held when the window loses focus are released", () => {
 	onWindow.blur();
 	onWindow.keyup(event({ code: "KeyA" }));
 	assert.deepEqual(take(), [["key", 30, false]]);
+});
+
+test("keys on a page button stay the page's: not forwarded, not prevented", () => {
+	const { win, onWindow, event, take } = setup();
+	win.document.activeElement = { id: "apk-pick" };
+	for (const init of [{ code: "Tab" }, { code: "Enter" }, { code: "F5" }, { code: "KeyR", ctrlKey: true }]) {
+		const down = event(init), up = event(init);
+		onWindow.keydown(down);
+		onWindow.keyup(up);
+		assert.equal(down.prevented, false, `${init.code} down`);
+		assert.equal(up.prevented, false, `${init.code} up`);
+	}
+	assert.deepEqual(take(), []);
+});
+
+test("a tap on the screen gives it focus, and Escape then works", () => {
+	const { win, canvas, onCanvas, onWindow, event, take } = setup();
+	win.document.activeElement = { id: "apk-pick" };
+	canvas.focus = () => { win.document.activeElement = canvas; };
+	onCanvas.pointerdown(event({ pointerId: 1, clientX: 20, clientY: 50 }));
+	onCanvas.pointerup(event({ pointerId: 1, clientX: 20, clientY: 50 }));
+	take();
+	onWindow.keydown(event({ code: "Escape" }));
+	assert.deepEqual(take(), [["key", KEY_BACK, true]]);
+});
+
+test("a key-up of a press the guest saw is forwarded after focus moved on", () => {
+	const { win, onWindow, event, take } = setup();
+	onWindow.keydown(event({ code: "Space" }));
+	win.document.activeElement = { id: "apk-pick" };
+	const up = event({ code: "Space" });
+	onWindow.keyup(up);
+	assert.deepEqual(take(), [["key", 57, true], ["key", 57, false]]);
+	assert.equal(up.prevented, true);
 });
