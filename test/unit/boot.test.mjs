@@ -46,3 +46,9 @@ test("android-init.sh runs with REPORT=0, its output in /tmp/init-report.txt", a
 	assert.match(f.calls[0].cmd, /^REPORT=0 ANDROID_WAYLAND=1 REDROID_DPI=240 \/mnt\/host\/android-init\.sh\b/);
 	assert.match(f.calls[0].cmd, /> \/tmp\/init-report\.txt 2>&1$/);
 });
+
+test("a script the server does not have stops the boot, naming it", async () => {
+	const f = setup({ "a.sh": "echo a\n" });
+	await assert.rejects(copyScripts(f.exec, f.fetchFn, ["a.sh", "gone.sh"], f.log), /gone\.sh: HTTP 404/);
+	assert.ok(!f.calls.some((c) => String(c.input).includes("404 Not Found")), "a 404 page is never written into the guest");
+});
