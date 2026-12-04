@@ -16,7 +16,7 @@
 // (tests, on a local dev server started with UNDROID_TEST_HOOKS=1).
 import { createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse } from "./sdk/web.mjs";
 import { wireInput } from "./input.js";
-import { copyScripts, startInit } from "./boot.js";
+import { fetchScripts, copyScripts, startInit } from "./boot.js";
 import { screenChoice, screenQuery, describeScreenProbe, SCREEN_DEFAULT, PX_DEFAULT } from "./screen.js";
 
 const q = new URLSearchParams(location.search);
@@ -103,9 +103,9 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !document.documentElement.cl
 addEventListener("error", (e) => log(`error: ${e.message}`));
 addEventListener("unhandledrejection", (e) => log(`error: ${e.reason?.stack || e.reason}`));
 
-const SCRIPTS = ["android-chroot.sh", "android-ns.sh", "android-init.sh", "android-boot.sh", "android-hwc.sh", "android-gfx.sh", "android-vintf.sh", "android-crash.sh",
-	"android-net.sh", "android-timeline.sh", "android-install.sh", "android-webview.sh", "android-kernel-config.gz",
-	"install-webview.apk.gz"];
+// What the page runs (or what those source and read)
+const SCRIPTS = ["android-chroot.sh", "android-ns.sh", "android-init.sh", "android-kernel-config.gz",
+	"android-net.sh", "android-timeline.sh", "android-install.sh", "android-webview.sh", "install-webview.apk.gz"];
 // kwinput.touch=1: the tablet is a touchscreen (BTN_TOUCH, INPUT_PROP_DIRECT)
 const CMDLINE = "console=hvc0 rdinit=/init kw.user=root printk.devkmsg=on log_buf_len=16M " +
 	"selinux_permissive kwinput.touch=1";
@@ -694,7 +694,7 @@ async function main() {
 		if (el) el.disabled = false;
 	}
 	ui.stage("Starting the Linux kernel…", 8);
-	const vm = await createKernel({
+	const [vm, scripts] = await Promise.all([createKernel({
 		kernel: "./kernel.wasm",
 		initrd: "./base.cpio",
 		cmdline: CMDLINE,
@@ -716,7 +716,7 @@ async function main() {
 		display: { width: screenSize.width, height: screenSize.height },
 		...(relay ? { net: { kind: "net", backend: { kind: "wisp", servers: relay } } } : {}),
 		log: (m) => log(`kernel: ${m}`),
-	});
+	}), fetchScripts(fetch, SCRIPTS)]);
 	log(`booted (transport ${vm.transport})`);
 	ui.stage("Starting the Linux kernel…", 14);
 	const box = document.getElementById("screen-box");
@@ -746,7 +746,9 @@ async function main() {
 	const exec = (cmd, opts = {}) => vm.exec("sh", ["-c", cmd], { user: "root", timeout: 300_000, ...opts });
 	markExec(exec);
 	// The bring-up scripts into the guest, then Android's init in the background.
-	await copyScripts(exec, fetch, SCRIPTS, log);
+	const copyStart = performance.now();
+	await copyScripts(exec, scripts);
+	const copyMs = Math.round(performance.now() - copyStart);
 	wireOnDemandWebView(exec, androidReady, installApks);
 	// installapk=URL@S (tests): install the APK at URL, on this server,
 	// S seconds after boot, as a dropped file would be
@@ -760,7 +762,7 @@ async function main() {
 			installApks([new File([await res.blob()], name)]);
 		}, Number(ia[2]) * 1000);
 	}
-	log("scripts in the guest; starting Android's init");
+	log(`scripts in the guest (${copyMs} ms); starting Android's init`);
 	ui.stage("Starting system services…", 20, 92);
 	// Ready: Android says its boot completed (then a moment for the launcher to draw).
 	// One probe at a time. The old 2s poll started a new shell even when the last
