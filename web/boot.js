@@ -106,3 +106,21 @@ export async function untilReady(ready, waiting) {
 	waiting();
 	await ready;
 }
+
+/**
+ * The shell command the page polls with: waits up to `seconds` for
+ * sys.boot_completed, then prints the properties that say how far Android
+ * got. NOINIT when Android's init is not running yet.
+ * @param {number} seconds
+ */
+export function bootProbeCmd(seconds) {
+	return ". /mnt/host/android-ns.sh; " +
+		"if [ -z \"$IPID\" ]; then echo NOINIT; exit 0; fi; " +
+		"P=\"timeout 8 $CH /system/bin/getprop\"; " +
+		`end=$(($(cut -d. -f1 /proc/uptime) + ${seconds})); ` +
+		`while [ "$(cut -d. -f1 /proc/uptime)" -lt "$end" ] && [ "$($P sys.boot_completed)" != 1 ]; do sleep 1; done; ` +
+		"$P | grep -E '^\\[(sys\\.boot_completed|init\\.svc\\.(zygote|system_server|surfaceflinger|bootanim))\\]:'";
+}
+
+/** The shell command that asks Android's window manager for its size and density. */
+export const SCREEN_PROBE_CMD = ". /mnt/host/android-ns.sh; W=\"timeout 8 $CH /system/bin/cmd window\"; $W size; $W density";
