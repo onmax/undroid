@@ -110,3 +110,41 @@ test("android-ns.sh leaves IPID empty when Android is not running", opts, () => 
 	const r = ns(PS.slice(0, 3));
 	assert.equal(lines(r.stdout)[0], "IPID=");
 });
+
+// init.usb.rc as Android 16 ships it, cut to the adbd service and its neighbours
+const USB_RC = `on post-fs-data
+    mkdir /data/adb 0700 root root encryption=Require
+
+# adbd is controlled via property triggers in init.<platform>.usb.rc
+service adbd /system/bin/adbd --root_seclabel=u:r:su:s0
+    class core
+    socket adbd seqpacket 660 system system
+    disabled
+    updatable
+    seclabel u:r:adbd:s0
+    user root
+
+on property:sys.usb.config=none && property:sys.usb.configfs=0
+    stop adbd
+`;
+const stubAdbd = (text) => {
+	const dir = mkdtempSync(join(tmpdir(), "undroid-init-"));
+	try {
+		writeFileSync(join(dir, "init.usb.rc"), text);
+		return ash(`. ${docker("android-init.sh")}; stub_adbd ${dir}/init.usb.rc`, { ANDROID_INIT_SOURCE_ONLY: "1" });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+};
+
+test("android-init.sh stub_adbd replaces adbd's service and keeps the rest", opts, () => {
+	const r = stubAdbd(USB_RC);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(r.stdout, USB_RC.replace(/^service adbd [^]*?\n\n/m, "service adbd /system/bin/true\n    oneshot\n\n"));
+});
+
+for (const [name, text] of [["no adbd service", USB_RC.replace(/^service adbd/m, "service adbd2")], ["adbd twice", USB_RC + USB_RC]]) {
+	test(`android-init.sh stub_adbd fails on ${name}`, opts, () => {
+		assert.equal(stubAdbd(text).status, 1);
+	});
+}
