@@ -81,10 +81,6 @@ write /tdata/Trebuchet.orig.apk /system_ext/priv-app/TrebuchetQuickStep/Trebuche
 ea_set -f $label /system_ext/priv-app/TrebuchetQuickStep/TrebuchetQuickStep.apk security.selinux
 write /tdata/TrebuchetQuickStep.odex /system_ext/priv-app/TrebuchetQuickStep/oat/arm64/TrebuchetQuickStep.odex
 write /tdata/TrebuchetQuickStep.vdex /system_ext/priv-app/TrebuchetQuickStep/oat/arm64/TrebuchetQuickStep.vdex
-rm /system/bin/undroid-fix-launcher.sh
-write /tdata/undroid-fix-launcher.sh /system/bin/undroid-fix-launcher.sh
-rm /system/etc/init/undroid-launcher.rc
-write /tdata/undroid-launcher.rc /system/etc/init/undroid-launcher.rc
 rm /system/product/app/UndroidWebView/UndroidWebView.apk
 write /tdata/UndroidWebView.apk /system/product/app/UndroidWebView/UndroidWebView.apk
 ea_set -f $label /system/product/app/UndroidWebView/UndroidWebView.apk security.selinux
@@ -94,6 +90,4 @@ echo "==== verify image ===="
 debugfs -R "ls -l /system_ext/priv-app/TrebuchetQuickStep" /img/system.img
 debugfs -R "ls -l /system_ext/priv-app/TrebuchetQuickStep/oat/arm64" /img/system.img
 debugfs -R "ls -l /system/product/app/UndroidWebView" /img/system.img
-debugfs -R "ls -l /system/bin/undroid-fix-launcher.sh" /img/system.img
-debugfs -R "ls -l /system/etc/init/undroid-launcher.rc" /img/system.img
 echo "install-home-launcher: done"

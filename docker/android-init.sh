@@ -219,33 +219,6 @@ if [ -f $W ] && grep -q "^service vendor.audio-hal" $W; then
 		{print}' $W > /tmp/init.waydroid.rc
 	mount --bind /tmp/init.waydroid.rc $W
 fi
-# Overlay the launcher helper: never delete live widgets; only drop a gutted DB.
-U=$A/system/etc/init/undroid-launcher.rc
-if [ -f $U ]; then
-	cat > /tmp/undroid-launcher.rc <<'EOF'
-on post-fs-data
-    exec -- /system/bin/sh /system/bin/undroid-fix-launcher.sh
-EOF
-	mount --bind /tmp/undroid-launcher.rc $U
-fi
-if [ -x $A/system/bin/sh ]; then
-	cat > /tmp/undroid-fix-launcher.sh <<'EOF'
-#!/system/bin/sh
-for db in \
-	/data/data/com.android.launcher3/databases/launcher_4_by_5.db \
-	/data/user_de/0/com.android.launcher3/databases/launcher_4_by_5.db \
-	/data/data/com.android.launcher3/databases/launcher.db
-do
-	[ -f "$db" ] || continue
-	if /system/bin/sqlite3 "$db" ".tables" 2>/dev/null | grep -q workspaceScreens; then
-		continue
-	fi
-	rm -f "$db" "$db-wal" "$db-shm" "$db-journal"
-done
-exit 0
-EOF
-	mount --bind /tmp/undroid-fix-launcher.sh $A/system/bin/undroid-fix-launcher.sh 2>/dev/null || true
-fi
 USB=$A/system/etc/init/hw/init.usb.rc
 stub_adbd $USB > /tmp/init.usb.rc || fail "${USB#$A} does not define service adbd exactly once"
 mount --bind /tmp/init.usb.rc $USB

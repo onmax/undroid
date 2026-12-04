@@ -1,6 +1,6 @@
 #!/bin/sh
-# Restore platform-signed Trebuchet, install Undroid Home as the default
-# HOME activity, and wire init to disable Trebuchet's launcher activity.
+# Restore platform-signed Trebuchet and install Undroid Home as the default
+# HOME activity.
 set -e
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 web=$root/run

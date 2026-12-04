@@ -99,8 +99,6 @@ ea_set -f $label /system/product/app/UndroidWebView/UndroidWebView.apk security.
 mkdir /system/product/app/GoogleQuickSearchBox
 write /tdata/GoogleQuickSearchBox.apk /system/product/app/GoogleQuickSearchBox/GoogleQuickSearchBox.apk
 ea_set -f $label /system/product/app/GoogleQuickSearchBox/GoogleQuickSearchBox.apk security.selinux
-rm /system/bin/undroid-fix-launcher.sh
-write /tdata/undroid-fix-launcher.sh /system/bin/undroid-fix-launcher.sh
 EOF
 
 echo "==== verify ===="
