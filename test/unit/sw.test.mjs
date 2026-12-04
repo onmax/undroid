@@ -25,7 +25,7 @@ function site({ name = "disk", piece = 1024, size = 3 * 1024 + 300, zero = [1], 
 	return { bytes, files };
 }
 
-function cacheStorage() {
+function cacheStorage({ put = async (m, k, res) => { m.set(k, res); } } = {}) {
 	const stores = new Map();
 	const key = (r) => new URL(typeof r === "string" ? r : r.url, ORIGIN).href;
 	const open = async (name) => {
@@ -33,7 +33,7 @@ function cacheStorage() {
 		const m = stores.get(name);
 		return {
 			match: async (r) => m.get(key(r))?.clone(),
-			put: async (r, res) => { m.set(key(r), res); },
+			put: async (r, res) => put(m, key(r), res),
 			keys: async () => [...m.keys()].map((u) => new Request(u)),
 			delete: async (r) => m.delete(key(r)),
 		};
@@ -41,10 +41,11 @@ function cacheStorage() {
 	return { open, keys: async () => [...stores.keys()], delete: async (n) => stores.delete(n), stores };
 }
 
-function load(files) {
+function load(files, { put = undefined } = {}) {
 	const handlers = {};
 	const fetched = [];
-	const caches = cacheStorage();
+	const waited = [];
+	const caches = cacheStorage({ put });
 	const fetch = async (url) => {
 		const path = new URL(url, ORIGIN).pathname;
 		fetched.push(path);
@@ -64,10 +65,11 @@ function load(files) {
 		handlers.fetch({
 			request: new Request(`${ORIGIN}${path}`, { method, headers: range ? { range } : {} }),
 			respondWith: (p) => { answer = p; },
+			waitUntil: (p) => { waited.push(p); },
 		});
 		return answer && (await answer);
 	};
-	return { handlers, fetched, caches, get };
+	return { handlers, fetched, waited, caches, get };
 }
 
 const body = async (res) => new Uint8Array(await res.arrayBuffer());
@@ -138,6 +140,16 @@ test("refuses a piece that arrives short and does not keep it", async () => {
 		const urls = (await (await sw.caches.open("img-pieces-v2")).keys()).map((r) => r.url);
 		assert.ok(!urls.includes(`${ORIGIN}${path}`), `piece ${i} is not cached`);
 	}
+});
+
+test("answers a miss before the piece is in the cache", async () => {
+	const { bytes, files } = site();
+	const sw = load(files, { put: () => new Promise(() => {}) });
+	const late = new Promise((r) => setTimeout(r, 1000, "still waiting for cache.put"));
+	const res = await Promise.race([sw.get("/img/disk.img", { range: "bytes=0-99" }), late]);
+	assert.notEqual(res, "still waiting for cache.put");
+	assert.deepEqual(await body(res), bytes.slice(0, 100));
+	assert.ok(sw.waited.length > 0, "the puts are left to event.waitUntil");
 });
 
 test("drops cached pieces of the image's other versions only", async () => {
