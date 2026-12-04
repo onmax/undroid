@@ -303,6 +303,13 @@ unshare -p -f -m -u sh -c "{ [ -w /proc/sys/kernel/osrelease ] && echo $RELEASE 
 	export PATH=/system/bin INIT_STARTED_AT=$(date +%s)000000000 &&
 	exec /system/bin/init ${INIT_STAGE:-selinux_setup}" </dev/null >/tmp/init.out 2>&1 &
 INIT=$!
+# REPORT=0 (the page, which reads no report): wait on init, say how it ended
+if [ "${REPORT:-1}" = 0 ]; then
+	wait $INIT
+	rc=$?
+	echo "=== init stdout/stderr:"; tail -20 /tmp/init.out
+	fail "Android's init exited (status $rc)"
+fi
 i=0
 while [ $i -lt $WAIT ] && kill -0 $INIT 2>/dev/null; do sleep 5; i=$((i + 5)); done
 kill -0 $INIT 2>/dev/null && echo "=== init still running after ${i}s" || echo "=== init exited after ${i}s"
