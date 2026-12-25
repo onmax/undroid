@@ -321,7 +321,11 @@ dmesg -c >/dev/null
 # on it (init's log survives a crash of the machine)
 [ "${KMSG:-0}" = 1 ] || dmesg -n 1
 
-echo "=== starting init second_stage (waiting ${WAIT}s)"
+if [ "${REPORT:-1}" = 0 ]; then
+	echo "=== starting init second_stage (waiting until init exits)"
+else
+	echo "=== starting init second_stage (waiting ${WAIT}s)"
+fi
 # In its own PID namespace init is PID 1, as it expects, and its reboot()
 # ends that namespace instead of the machine. In its own mount namespace
 # /android becomes the real root (pivot_root, as a first-stage init does):

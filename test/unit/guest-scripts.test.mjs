@@ -90,3 +90,11 @@ test("android-chroot.sh stage reports ok for a successful command with long outp
 	assert.match(report[2], /^STAGE bad: FAIL \(rc 3,/);
 	assert.equal(lines(r.stdout).filter((l) => /^\d+$/.test(l)).length, 25 + 5 + 25);
 });
+
+test("android-init.sh reports the wait used by the page and by a timed boot", opts, () => {
+	const script = readFileSync(docker("android-init.sh"), "utf8");
+	const start = script.split('|| dmesg -n 1\n')[1].split("# In its own PID namespace")[0];
+	const line = (mode) => ash(`WAIT=60; REPORT=${mode}\n${start}`).stdout.trim();
+	assert.match(line(0), /waiting until .*exits/);
+	assert.match(line(1), /waiting 60s/);
+});
