@@ -5,10 +5,12 @@
 // blocks that are not all zeros are kept; the page's disk is made this
 // size and filled from it on a visitor's first boot.
 //   node scripts/make-data-template.mjs data.img data.kwsparse.gz
-import { openSync, readSync, fstatSync, writeFileSync, closeSync, mkdirSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, createReadStream, createWriteStream, fstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { gzipSync, constants } from "node:zlib";
-import { encodeKwsparse, readKwsparse } from "unkernel";
+import { pipeline } from "node:stream/promises";
+import { constants, createGunzip, createGzip } from "node:zlib";
+import { isZeroBlock, kwsparseHeader } from "unkernel";
 
 const [src, out] = process.argv.slice(2);
 if (!src || !out) {
@@ -18,23 +20,57 @@ if (!src || !out) {
 const BS = 4096;
 const fd = openSync(src, "r");
 const size = fstatSync(fd).size;
-const blocks = [];
-const buf = Buffer.alloc(BS * 256);
-for (let off = 0; off < size; off += buf.length) {
-	const n = readSync(fd, buf, 0, Math.min(buf.length, size - off), off);
-	for (let b = 0; b < n; b += BS) {
-		const blk = buf.subarray(b, b + BS);
-		if (blk.some((x) => x !== 0)) blocks.push([(off + b) / BS, new Uint8Array(blk)]);
+const indices = [];
+const chunk = BS * 256;
+function read(offset, length) {
+	const buf = Buffer.alloc(length);
+	for (let n = 0; n < length;) {
+		const bytes = readSync(fd, buf, n, length - n, offset + n);
+		if (!bytes) throw new Error(`unexpected end of ${src}`);
+		n += bytes;
+	}
+	return buf;
+}
+
+// The header lists all block indices before the first byte of payload.
+for (let off = 0; off < size; off += chunk) {
+	const buf = read(off, Math.min(chunk, size - off));
+	for (let b = 0; b < buf.length; b += BS)
+		if (!isZeroBlock(buf.subarray(b, b + BS))) indices.push((off + b) / BS);
+}
+const header = kwsparseHeader(size, BS, indices);
+const sent = createHash("sha256");
+function* sparse() {
+	sent.update(header);
+	yield header;
+	for (let i = 0; i < indices.length;) {
+		const start = indices[i++];
+		let count = 1;
+		while (count * BS < chunk && indices[i] === start + count) {
+			count++;
+			i++;
+		}
+		const buf = read(start * BS, count * BS);
+		sent.update(buf);
+		yield buf;
 	}
 }
-closeSync(fd);
-const raw = encodeKwsparse({ size, blockSize: BS, blocks });
-const gz = gzipSync(raw, { level: constants.Z_BEST_COMPRESSION });
+
 mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, gz);
-// Check: it decodes to the same blocks
-const back = await readKwsparse(gz);
-if (back.size !== size || back.indices.length !== blocks.length) throw new Error("template does not decode back");
+const part = out + "." + randomUUID() + ".part";
+try {
+	await pipeline(sparse(), createGzip({ level: constants.Z_BEST_COMPRESSION }), createWriteStream(part));
+	const back = createHash("sha256");
+	await pipeline(createReadStream(part), createGunzip(), async (source) => {
+		for await (const bytes of source) back.update(bytes);
+	});
+	if (!back.digest().equals(sent.digest())) throw new Error("template does not inflate back");
+	renameSync(part, out);
+} finally {
+	closeSync(fd);
+	rmSync(part, { force: true });
+}
+const raw = header.length + indices.length * BS;
 const mb = (n) => (n / 1048576).toFixed(1);
-console.log(`${out}: ${blocks.length} blocks (${mb(blocks.length * BS)} MiB) of a ${mb(size)} MiB disk; ` +
-	`kwsparse ${mb(raw.length)} MiB, gzipped ${mb(gz.length)} MiB`);
+console.log(`${out}: ${indices.length} blocks (${mb(indices.length * BS)} MiB) of a ${mb(size)} MiB disk; ` +
+	`kwsparse ${mb(raw)} MiB, gzipped ${mb(statSync(out).size)} MiB`);
