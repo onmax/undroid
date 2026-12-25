@@ -5,7 +5,7 @@
 // with manifests (read through the page's service worker, sw.js; Pages
 // files are at most 25 MiB). All-zero pieces are not stored.
 //   node scripts/build-site.mjs [OUT, default .build/site] [WEB, default run]
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -142,6 +142,26 @@ for (const f of scripts) copy(join(root, "docker", f), `scripts/${f}`);
 
 // The disk images as pieces: img/NAME/VERSION/NNNNNN and img/NAME.json
 function pieces(name, src) {
+	// Keep one compressed result per disk position across local rebuilds.
+	// Bind the cache entry to the input, compression settings and stored bytes.
+	const cache = join(root, "node_modules/.cache/undroid/pieces", name);
+	mkdirSync(cache, { recursive: true });
+	function compress(i, piece) {
+		const file = join(cache, String(i));
+		const level = 9;
+		const key = createHash("sha256").update(`${process.versions.zlib}:${level}:${piece.length}:`).update(piece);
+		if (existsSync(file)) {
+			const entry = readFileSync(file);
+			const gz = entry.subarray(32);
+			if (key.copy().update(gz).digest().equals(entry.subarray(0, 32))) return gz;
+		}
+		const gz = gzipSync(piece, { level });
+		const part = file + "." + randomUUID() + ".part";
+		writeFileSync(part, Buffer.concat([key.update(gz).digest(), gz]));
+		renameSync(part, file);
+		return gz;
+	}
+
 	const size = statSync(src).size;
 	const tmp = join(out, "img", `${name}.tmp`);
 	mkdirSync(tmp, { recursive: true });
@@ -160,7 +180,7 @@ function pieces(name, src) {
 		// gzip: Cloudflare will not compress these binary pieces itself, and
 		// ext4 is ~2× smaller this way. Pieces that do not shrink stay raw
 		// (`plain`) so the service worker does not gunzip them.
-		const gz = gzipSync(p, { level: 9 });
+		const gz = compress(i, p);
 		const body = gz.length < p.length * 0.95 ? gz : (plain.push(i), p);
 		writeFileSync(join(tmp, String(i).padStart(6, "0")), body);
 		stored++;
