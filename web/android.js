@@ -1273,8 +1273,10 @@ async function main() {
 	const disks = [
 		{ kind: "http", url: abs(img.system), readOnly: true },
 		{ kind: "http", url: abs(img.vendor), readOnly: true },
-		await dataDisk(img.hosted, backend),
 	];
+	const [kernel, data] = await Promise.all([fetch("/kernel.wasm"), dataDisk(img.hosted, backend)]);
+	if (!kernel.ok) throw new Error(`/kernel.wasm: HTTP ${kernel.status}`);
+	disks.push(data);
 	bootClock.mark("storage");
 	const dataIndex = disks.findIndex((d) => d.kind === "data");
 	piecesAtStart.cutoff();
@@ -1284,7 +1286,7 @@ async function main() {
 	ui.stage("Loading Linux kernel…", 8);
 	const keyboard = createKeyboard();
 	const vm = await createKernel({
-		kernel: "/kernel.wasm",
+		kernel,
 		initrd: "/base.cpio",
 		cmdline: CMDLINE,
 		// Keep address randomization enabled for installed Android apps.
