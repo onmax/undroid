@@ -6,8 +6,8 @@
 // files are at most 25 MiB). All-zero pieces are not stored.
 //   node scripts/build-site.mjs [OUT, default .build/site] [WEB, default run]
 import { createHash } from "node:crypto";
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { fdroidCatalog } from "./fdroid.mjs";
@@ -21,13 +21,29 @@ import { withPostHog } from "./posthog-snippet.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Local builds read .env (variables already set in the environment win)
 if (existsSync(join(root, ".env"))) process.loadEnvFile(join(root, ".env"));
-const out = resolve(process.argv[2] || join(root, ".build/site"));
+const dest = resolve(process.argv[2] || join(root, ".build/site"));
 const web = resolve(process.argv[3] || join(root, "run"));
 const PIECE = 1 << 20;
 const MAX_FILE = 25 * 1024 * 1024;
 
-rmSync(out, { recursive: true, force: true });
-mkdirSync(out, { recursive: true });
+// Resolve existing parents too, so a link to run/ cannot hide an overlap.
+const real = (p) => existsSync(p) ? realpathSync(p) : join(real(dirname(p)), basename(p));
+const inside = (a, b) => a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
+const target = real(dest);
+for (const input of [web, ...["web", "docker", "distros", "node_modules", "scripts"].map((name) => join(root, name))]) {
+	const source = real(input);
+	if (inside(target, source) || inside(source, target)) throw new Error(`${dest} overlaps the input directory ${input}`);
+}
+
+// Keep the last site until the new one has passed the host's limits.
+mkdirSync(dirname(dest), { recursive: true });
+const staging = mkdtempSync(join(dirname(dest), ".undroid-"));
+const out = join(staging, "site");
+const previous = join(staging, "previous");
+mkdirSync(out);
+process.on("exit", () => {
+	if (!existsSync(previous)) rmSync(staging, { recursive: true, force: true });
+});
 const copy = (src, dst, opts = {}) => {
 	mkdirSync(dirname(join(out, dst)), { recursive: true });
 	cpSync(src, join(out, dst), { recursive: true, dereference: true, ...opts });
@@ -264,7 +280,16 @@ const walk = (d) => {
 };
 
 walk(out);
-console.log(`${out}: ${files} files, ${(bytes / 1048576).toFixed(0)} MiB; biggest ${biggestName} (${(biggestSize / 1048576).toFixed(1)} MiB)`);
+console.log(`${dest}: ${files} files, ${(bytes / 1048576).toFixed(0)} MiB; biggest ${biggestName} (${(biggestSize / 1048576).toFixed(1)} MiB)`);
 if (biggestSize > MAX_FILE) throw new Error(`${biggestName} is over Pages' 25 MiB file limit`);
 if (files > 20000) throw new Error("over Pages' 20,000 file limit");
 if (!existsSync(join(out, "index.html"))) throw new Error("no index.html");
+
+if (existsSync(dest)) renameSync(dest, previous);
+try {
+	renameSync(out, dest);
+} catch (error) {
+	if (existsSync(previous)) renameSync(previous, dest);
+	throw error;
+}
+rmSync(previous, { recursive: true, force: true });
