@@ -237,3 +237,21 @@ test("on activate, deletes old piece caches and keeps others", async () => {
 	await done;
 	assert.deepEqual([...sw.caches.stores.keys()].sort(), ["img-pieces-v2", "unrelated"]);
 });
+
+test("a random read on a large disk downloads only the pieces in the range", async () => {
+	const { bytes, files } = site({ size: 128 * 1024, zero: [], plain: [51] });
+	const sw = load(files);
+	const start = 51 * 1024 - 100;
+	const res = await sw.get("/img/disk.img", { range: `bytes=${start}-${start + 199}` });
+	assert.deepEqual(await body(res), bytes.slice(start, start + 200));
+	await Promise.all(sw.waited);
+	assert.deepEqual(sw.fetched.sort(), ["/img/disk.json", "/img/disk/v1/000050", "/img/disk/v1/000051"]);
+});
+
+test("keeps reading ahead for the WebView APK download", async () => {
+	const { files } = site({ name: "webview", size: 128 * 1024 });
+	const sw = load(files);
+	await body(await sw.get("/img/webview.img", { range: "bytes=0-8191" }));
+	await Promise.all(sw.waited);
+	assert.ok(sw.fetched.includes("/img/webview/v1/000008"));
+});

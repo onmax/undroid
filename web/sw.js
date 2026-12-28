@@ -68,11 +68,9 @@ async function prune(base, version) {
 	}
 }
 
-// Pieces being downloaded (one download per piece), and how far to read
-// ahead after a piece that was not cached: each piece is its own request,
-// so one at a time is bound by the network's latency, not its bandwidth
+// One download per piece, shared by concurrent reads.
 const inflight = new Map();
-const AHEAD = 8;
+const smallImage = (m) => m.size <= 64 * m.piece;
 const pieceUrl = (base, m, i) => `${base}/${m.version}/${String(i).padStart(6, "0")}`;
 
 async function gunzip(bytes) {
@@ -109,8 +107,10 @@ async function piece(base, m, i, waitUntil) {
 	const have = inflight.has(url) ? null : await cached(url);
 	if (have) return have;
 	const encoded = (i) => m.encoding === "gzip" && !m.plain.has(i);
-	// A miss: read the next pieces ahead too (Android reads files mostly in order)
-	for (let k = i + 1; k <= i + AHEAD && k * m.piece < m.size; k++) {
+	// The SDK already reads ahead on sequential disk access. Only prefetch
+	// for small images and the WebView APK, which are downloaded in full.
+	const ahead = smallImage(m) || base.endsWith("/webview") ? 8 : 0;
+	for (let k = i + 1; k <= i + ahead && k * m.piece < m.size; k++) {
 		if (m.zero.has(k)) continue;
 		const u = pieceUrl(base, m, k);
 		if (inflight.has(u)) continue;
@@ -127,7 +127,7 @@ async function serve(req, base, waitUntil) {
 		start = Number(range[1]);
 		if (range[2] !== "") end = Math.min(Number(range[2]), m.size - 1);
 		else end = Math.min(m.size - 1, start + 16 * m.piece - 1); // open-ended: a bounded answer
-	} else if (m.size > 64 * m.piece) {
+	} else if (!smallImage(m)) {
 		end = Math.min(m.size - 1, 16 * m.piece - 1);
 	}
 	// No Range header (a prefetch of a small image): all of it, as 200
