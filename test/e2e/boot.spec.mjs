@@ -164,6 +164,16 @@ test("the pixels can change on a link that gives the default screen in pixels, w
 	}
 });
 
+test("a device with 4 GB starts Android with 1 GB unless its visitor picks more", async ({ page }) => {
+	await page.addInitScript(() => Object.defineProperty(navigator, "deviceMemory", { get: () => 4 }));
+	const memory = page.locator('#chip-mem [aria-pressed="true"]');
+	await page.goto("/?idle=1");
+	await expect(memory).toHaveText("1024 MB");
+	await page.getByRole("link", { name: "More settings" }).click();
+	await page.locator('#chip-mem [data-mem="2048"]').click();
+	await expect(memory).toHaveText("2048 MB");
+});
+
 test("a tall screen fits a narrow window", async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto("/?idle=1&screen=411x914");

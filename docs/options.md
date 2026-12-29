@@ -9,7 +9,7 @@
 | query | |
 | --- | --- |
 | `cpus=2` or `cpus=4` | vCPUs. Default 4. |
-| `mem=1024` or `mem=2048` | guest RAM in MiB. Default 2048. |
+| `mem=1024` or `mem=2048` | guest RAM in MiB. Default 2048, or 1024 on a device with 4 GB of memory or less. Safari and Firefox do not tell the page how much there is; there, only phones get 1024. |
 | `screen=<id>` | a screen from the table below. Default `360x640`. |
 | `px=exact` | the screen's real pixels and density. Default scaled: 540 px wide at the density that keeps the size in dp. |
 | `screen=WxH@DPI` | any portrait screen, in pixels and dpi (width 240-1440, height 320-3200, 120-640 dpi) |

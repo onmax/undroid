@@ -29,7 +29,7 @@ The whole phone runs on the visitor's own machine, inside the tab: no cloud VM, 
 - Booting takes time: boot_completed came 41.6 s after the page opened in Chrome through the dev server (2026-12-03). The page shows progress until Android reports boot completed.
 - Input: click and drag on the screen is touch, the keyboard types into Android, Esc is Back. Browser shortcuts (DevTools) stay with the browser.
 - App install: drop an .apk, .apkm, .xapk or .apks on the screen, or pick one. Only 64-bit ARM (arm64-v8a) builds run.
-- Machine choices on the page, kept for the next visit: 2 or 4 CPUs, 1024 or 2048 MB of memory, internet on or off, the screen (generic 360x640, 360x800 or 411x914 dp, or a named phone: Pixel 11, 11 Pro, 11 Pro XL, 10, 10a; Galaxy S26, S26+, S26 Ultra, A57, A37, A17; Redmi Note 15 5G, OnePlus 15, moto g57) and its pixels (scaled or exact). Storage use is shown.
+- Machine choices on the page, kept for the next visit: 2 or 4 CPUs, 1024 or 2048 MB of memory (1024 by default on a device with 4 GB or less, else 2048), internet on or off, the screen (generic 360x640, 360x800 or 411x914 dp, or a named phone: Pixel 11, 11 Pro, 11 Pro XL, 10, 10a; Galaxy S26, S26+, S26 Ultra, A57, A37, A17; Redmi Note 15 5G, OnePlus 15, moto g57) and its pixels (scaled or exact). Storage use is shown.
 - Deployed as a static site with a Cloudflare Worker that relays Android's network (Wisp). The local dev server relays too.
 
 ## Capabilities and Constraints

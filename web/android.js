@@ -7,7 +7,8 @@
 // with 3D, whose scanout (what Android's composer shows) is painted into the
 // canvas.
 //
-// Query: cpus= (2 or 4, default 4), mem= (MiB, 1024 or 2048, default 2048),
+// Query: cpus= (2 or 4, default 4), mem= (MiB, 1024 or 2048, default
+// 1024 on a device with 4 GB or less, else 2048),
 // idle=1 (draw the page, do not boot), net=0 (no relay; default on), screen=
 // (a preset id from SCREEN_PRESETS in screen.js, default 360x640, or any
 // portrait WxH@DPI in pixels), px=exact (a preset's real pixels and density;
@@ -19,6 +20,7 @@ import { watchRelayNotice } from "./relay-notice.js";
 import { checkSupport, createAudioOut, createKernel, domCodeToLinux, BTN_LEFT, opfsAvailable, dataDiskInfo, encodeKwsparse, resetDataDisk, gzipBlob, importDataDisk } from "./sdk/web.mjs";
 import { screenChoice, describeScreenProbe, PX_DEFAULT } from "./screen.js";
 import { keepSettings } from "./settings.js";
+import { defaultMemory } from "./memory.js";
 import { createTouchScreen } from "./touch.js";
 import { createKeyboard, KEY_CAPSLOCK } from "./keyboard.js";
 import { fetchGuestFiles } from "./guest-files.js";
@@ -729,7 +731,7 @@ async function lockData() {
 }
 
 /** Query chips: the selected half reloads with that param (omitted when it is the default). */
-const CPU_DEFAULT = 4, MEM_DEFAULT = 2048, NET_DEFAULT = "1";
+const CPU_DEFAULT = 4, MEM_DEFAULT = androidTv ? 2048 : defaultMemory(navigator), NET_DEFAULT = "1";
 function guestCpus() {
 	const n = Number(q.get("cpus"));
 	return Number.isFinite(n) && n > 0 ? n : CPU_DEFAULT;

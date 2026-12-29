@@ -70,6 +70,7 @@ const pageBin = [
 	"screen.js",
 	"screen-page.js",
 	"settings.js",
+	"memory.js",
 	"support.js",
 	"touch.js",
 	"keyboard.js",

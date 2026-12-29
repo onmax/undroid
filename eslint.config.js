@@ -6,7 +6,7 @@ export default [
 	js.configs.recommended,
 	{ rules: { "no-empty": ["error", { allowEmptyCatch: true }] } },
 	{
-		files: ["web/android.js", "web/fdroid.js", "web/session-facts.js", "web/screen-page.js", "web/settings.js", "web/support.js", "web/guest-files.js", "web/disk-sync.js", "web/agent/**/*.js", "web/camera/**/*.js", "web/computer/**/*.js"],
+		files: ["web/android.js", "web/fdroid.js", "web/session-facts.js", "web/screen-page.js", "web/settings.js", "web/memory.js", "web/support.js", "web/guest-files.js", "web/disk-sync.js", "web/agent/**/*.js", "web/camera/**/*.js", "web/computer/**/*.js"],
 		languageOptions: { globals: globals.browser },
 	},
 	{
