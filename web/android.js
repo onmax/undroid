@@ -362,8 +362,13 @@ function wireOnDemandWebView(exec, readiness, installer, gate) {
 		if (busy) return;
 		const st = await status();
 		if (st === "ready") {
+			busy = true;
+			// Rejected while Android restarts: the next tick tries again
+			const r = await gate.admit(() => exec("/mnt/host/android-webview.sh enable")).catch(() => null);
+			busy = false;
+			if (!r) return;
 			clearInterval(timer);
-			await gate.admit(() => exec("/mnt/host/android-webview.sh enable")).catch(() => {});
+			log(`webview: ${r.stdout.trim()}`);
 			return;
 		}
 		if (st !== "request") return;
@@ -377,8 +382,7 @@ function wireOnDemandWebView(exec, readiness, installer, gate) {
 			});
 			const installed = await installer.installQueued(file, { webview: true });
 			if (!installed.ok) return;
-			const after = await gate.admit(() => exec("/mnt/host/android-webview.sh enable")).catch(() => null);
-			log(`webview: ${String(after?.stdout || "").trim().slice(0, 400)}`);
+			clearInterval(timer);
 			say("WebView is installed");
 		} catch (e) {
 			say(`WebView: ${e?.message || e}`);

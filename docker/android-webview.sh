@@ -31,9 +31,9 @@ status)
 	fi
 	;;
 enable)
-	trusted_webview && cmd webviewupdate set-webview-implementation $WV >/dev/null 2>&1
+	trusted_webview || { echo "the installed WebView is not the page's own"; exit 1; }
+	cmd webviewupdate set-webview-implementation $WV 2>&1 || exit 1
 	$CH /system/bin/input keyevent KEYCODE_HOME >/dev/null 2>&1
-	cmd webviewupdate 2>/dev/null | head -20
 	;;
 home)
 	$CH /system/bin/am force-stop app.undroid.webview >/dev/null 2>&1
@@ -105,7 +105,7 @@ pin)
 	if $CH /system/bin/sqlite3 "$db" "SELECT 1 FROM favorites WHERE intent LIKE '%app.undroid.webview%' LIMIT 1;" | grep -q 1; then
 		:
 	elif $CH /system/bin/sqlite3 "$db" "SELECT _id FROM favorites WHERE intent LIKE '%org.lineageos.jelly%' OR title='Browser' LIMIT 1;" | grep -q .; then
-		$CH /system/bin/sqlite3 "$db" "UPDATE favorites SET title='Install WebView', intent='$intent' WHERE intent LIKE '%org.lineageos.jelly%' OR title='Browser';"
+		$CH /system/bin/sqlite3 "$db" "UPDATE favorites SET title='Install WebView', intent='$intent' WHERE intent LIKE '%org.lineageos.jelly%' OR title='Browser';" || { echo "wait db: not written"; exit 0; }
 	else
 		cell=$($CH /system/bin/sqlite3 "$db" "SELECT group_concat(cellX||','||cellY,';') FROM favorites WHERE container=-100 AND screen=0;")
 		found=
@@ -118,7 +118,7 @@ pin)
 		done
 		[ -n "$found" ] || { echo "no free cell in $db"; exit 0; }
 		now=$(date +%s000)
-		$CH /system/bin/sqlite3 "$db" "INSERT INTO favorites (title, intent, container, screen, cellX, cellY, spanX, spanY, itemType, appWidgetId, modified, restored, profileId, rank, options, appWidgetSource) VALUES ('Install WebView', '$intent', -100, 0, $x, $y, 1, 1, 0, -1, $now, 0, 0, 0, 0, -1);"
+		$CH /system/bin/sqlite3 "$db" "INSERT INTO favorites (title, intent, container, screen, cellX, cellY, spanX, spanY, itemType, appWidgetId, modified, restored, profileId, rank, options, appWidgetSource) VALUES ('Install WebView', '$intent', -100, 0, $x, $y, 1, 1, 0, -1, $now, 0, 0, 0, 0, -1);" || { echo "wait db: not written"; exit 0; }
 	fi
 	$CH /system/bin/sh -c "mkdir -p /data/local/tmp; : > $mark"
 	$CH /system/bin/am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null 2>&1

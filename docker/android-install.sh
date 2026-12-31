@@ -96,6 +96,7 @@ case "$out" in *Success*)
 		if [ "$role" = webview ]; then
 			echo "$wv_now" > $WV_TRUSTED
 			$CH /system/bin/cmd package enable $WV > /dev/null 2>&1
+			why=$($CH /system/bin/cmd webviewupdate set-webview-implementation $WV 2>&1) || fail "Android does not use it: $why"
 		else
 			msg="$WV is the WebView provider's name: only the page's own WebView may use it"
 			if ! $CH /system/bin/cmd package uninstall $WV 2>&1 | grep -q Success; then
