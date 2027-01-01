@@ -126,12 +126,21 @@ test("answers 416 for a Range past the end", async () => {
 test("keeps pieces: a repeat read downloads nothing", async () => {
 	const { bytes, files } = site();
 	const sw = load(files);
-	await body(await sw.get("/img/disk.img", { range: "bytes=0-99" }));
+	await body(await sw.get("/img/disk.img", { range: "bytes=0-3371" }));
 	await settle();
 	const before = sw.fetched.length;
 	const res = await sw.get("/img/disk.img", { range: "bytes=0-3371" });
 	assert.deepEqual(await body(res), bytes);
 	assert.equal(sw.fetched.length, before);
+});
+
+test("downloads only the pieces a Range covers", async () => {
+	const { bytes, files } = site({ size: 20 * 1024, zero: [], plain: [] });
+	const sw = load(files);
+	const res = await sw.get("/img/disk.img", { range: "bytes=5000-6200" });
+	assert.deepEqual(await body(res), bytes.slice(5000, 6201));
+	await settle();
+	assert.deepEqual(sw.fetched.filter((p) => p !== "/img/disk.json"), ["/img/disk/v1/000004", "/img/disk/v1/000005", "/img/disk/v1/000006"]);
 });
 
 test("refuses a piece that arrives short and does not keep it", async () => {

@@ -8,7 +8,7 @@ import { gzipSync } from "node:zlib";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] || join(root, ".build/site"));
 const src = resolve(process.argv[3] || join(root, "run/system.img"));
-const PIECE = 1 << 20;
+const PIECE = 1 << 19; // as in build-site.mjs
 const name = "system";
 const size = statSync(src).size;
 const tmp = join(out, "img", `${name}.tmp`);
@@ -16,7 +16,7 @@ rmSync(tmp, { recursive: true, force: true });
 mkdirSync(tmp, { recursive: true });
 const fd = openSync(src, "r");
 const buf = Buffer.alloc(PIECE);
-const hash = createHash("sha256");
+const hash = createHash("sha256").update(`${PIECE}\n`);
 const zero = [];
 const plain = [];
 let stored = 0, storedBytes = 0;

@@ -1,6 +1,6 @@
 # Deploy
 
-`pnpm run build` writes the static site to `.build/site`. The disk images become 1 MiB pieces that the page's service worker reads, and the `/data` template becomes 16 MiB parts that the page joins, since Cloudflare serves files of at most 25 MiB. `pnpm run deploy` publishes the site with the Worker in `cloudflare/worker.js`, which also relays the guest's network.
+`pnpm run build` writes the static site to `.build/site`. The disk images become 512 KiB pieces that the page's service worker reads, and the `/data` template becomes 16 MiB parts that the page joins, since Cloudflare serves files of at most 25 MiB. `pnpm run deploy` publishes the site with the Worker in `cloudflare/worker.js`, which also relays the guest's network.
 
 GitHub Actions runs lint, type checks, unit tests and the full Playwright suite on pull requests and pushes to `main`. CI downloads the pinned Android images and builds a small APK for the install test. Only a successful push build on `main` deploys the tested commit to undroid.run.
 

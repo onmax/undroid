@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Service worker for the hosted page (static hosting, e.g. Cloudflare Pages):
-// the disk images are stored as 1 MiB pieces (img/NAME/NNNNNN, made by
+// the disk images are stored as 512 KiB pieces (img/NAME/NNNNNN, made by
 // scripts/build-site.mjs; files of at most 25 MiB on Pages) with a manifest
 // (img/NAME.json: size, piece size, version, the pieces that are all zeros
 // and not stored). The page reads img/NAME.img with Range requests, as from
@@ -68,11 +68,9 @@ async function prune(base, version) {
 	}
 }
 
-// Pieces being downloaded (one download per piece), and how far to read
-// ahead after a piece that was not cached: each piece is its own request,
-// so one at a time is bound by the network's latency, not its bandwidth
+// Pieces being downloaded (one download per piece). Nothing is read ahead
+// here: the SDK already does on sequential reads, and most misses are random
 const inflight = new Map();
-const AHEAD = 8;
 const pieceUrl = (base, m, i) => `${base}/${m.version}/${String(i).padStart(6, "0")}`;
 
 async function gunzip(bytes) {
@@ -103,20 +101,12 @@ async function cached(url) {
 }
 
 async function piece(base, m, i, waitUntil) {
-	const length = (i) => Math.min(m.piece, m.size - i * m.piece);
-	if (m.zero.has(i)) return new Uint8Array(length(i));
+	const length = Math.min(m.piece, m.size - i * m.piece);
+	if (m.zero.has(i)) return new Uint8Array(length);
 	const url = pieceUrl(base, m, i);
 	const have = inflight.has(url) ? null : await cached(url);
 	if (have) return have;
-	const encoded = (i) => m.encoding === "gzip" && !m.plain.has(i);
-	// A miss: read the next pieces ahead too (Android reads files mostly in order)
-	for (let k = i + 1; k <= i + AHEAD && k * m.piece < m.size; k++) {
-		if (m.zero.has(k)) continue;
-		const u = pieceUrl(base, m, k);
-		if (inflight.has(u)) continue;
-		waitUntil(cached(u).then((c) => c || download(u, encoded(k), length(k), waitUntil)).catch(() => {}));
-	}
-	return download(url, encoded(i), length(i), waitUntil);
+	return download(url, m.encoding === "gzip" && !m.plain.has(i), length, waitUntil);
 }
 
 async function serve(req, base, waitUntil) {

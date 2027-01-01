@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Build the Android page as a static site for Cloudflare Pages (or any
 // static host): the page, the unkernel SDK, wland, the kernel, the guest's
-// scripts, the /data template, Alpine, and the disk images as 1 MiB pieces
+// scripts, the /data template, Alpine, and the disk images as 512 KiB pieces
 // with manifests (read through the page's service worker, sw.js; Pages
 // files are at most 25 MiB). All-zero pieces are not stored.
 //   node scripts/build-site.mjs [OUT, default .build/site] [WEB, default run]
@@ -23,7 +23,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 if (existsSync(join(root, ".env"))) process.loadEnvFile(join(root, ".env"));
 const out = resolve(process.argv[2] || join(root, ".build/site"));
 const web = resolve(process.argv[3] || join(root, "run"));
-const PIECE = 1 << 20;
+const PIECE = 1 << 19;
 const MAX_FILE = 25 * 1024 * 1024;
 
 rmSync(out, { recursive: true, force: true });
@@ -147,7 +147,8 @@ function pieces(name, src) {
 	mkdirSync(tmp, { recursive: true });
 	const fd = openSync(src, "r");
 	const buf = Buffer.alloc(PIECE);
-	const hash = createHash("sha256");
+	// The version names immutable files, so it covers how the image is cut too
+	const hash = createHash("sha256").update(`${PIECE}\n`);
 	const zero = [];
 	const plain = [];
 	let stored = 0, storedBytes = 0, rawBytes = 0;
